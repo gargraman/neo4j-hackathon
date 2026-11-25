@@ -2,7 +2,7 @@
 
 Three AI agents handle an airline delay together. They never message each other. They coordinate only through one shared, versioned graph in **Relate**. When an agent tries to act on a flight that changed after it last read it, the store rejects the write.
 
-> Status: backend, agents and the live console are built and rehearsed. Still to come: Docker Compose. See [Status](#status).
+> Status: backend, agents, live console and Docker Compose are built and rehearsed. See [Status](#status).
 
 ## Use case
 
@@ -52,9 +52,27 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
 
 ## Setup and run
 
-The stack runs natively on macOS arm64; that's the only platform tested so far. Docker Compose is planned.
+You need an OpenAI API key. Pick one of two ways to run.
 
-Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), an OpenAI API key.
+### A. Docker Compose (recommended)
+
+Requirements: Docker with Compose v2. Tested on macOS arm64 (OrbStack). The `amd64` image path uses the same Dockerfile with that architecture's checksum, but it hasn't been run yet.
+
+```bash
+cp .env.example .env              # set LLM_API_KEY and LLM_MODEL (rehearsed with gpt-5-mini)
+docker compose up --build         # relate + context service + 3 agents
+open http://127.0.0.1:8000/       # the console: press "Run scenario"
+docker compose down               # stop
+```
+
+- Each `up` serves a fresh copy of the seeded store, so every demo starts at the same point.
+- All ports are published on `127.0.0.1` only. If 8000 is taken, run `CONTEXT_PORT=8800 docker compose up`. `RELATE_HTTP` and `RELATE_BOLT` work the same way.
+- The Relate image downloads the pinned v1.2.0 Linux binary and checks its SHA-256 against the release's published digest.
+- If you're behind a TLS-intercepting proxy, or offline, the download can fail with curl error 60. Put the release asset at `docker/bin/relate-linux-<arch>` (e.g. `relate-linux-arm64`), and the build uses it instead. The checksum is still verified.
+
+### B. Native (macOS arm64)
+
+Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/).
 
 ```bash
 # 1. Relate binary: download the release asset for your platform from
@@ -64,9 +82,7 @@ chmod +x bin/relate && bin/relate --version     # Relate v1.2.0
 # 2. Python deps
 uv sync
 
-# 3. Config: copy .env.example to .env and fill in:
-#    RELATE_PW (any value), LLM_API_KEY, LLM_MODEL
-#    LLM_MODEL must be an OpenAI model with function calling; rehearsed with gpt-5-mini
+# 3. Config: copy .env.example to .env and fill in LLM_API_KEY and LLM_MODEL
 cp .env.example .env
 
 # 4. Start relate + context service + 3 agents (Ctrl-C stops everything)
@@ -172,9 +188,10 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 
 | Variable | Used by | Default |
 | --- | --- | --- |
-| `RELATE_PW` | relate, context service | — (required) |
-| `RELATE_URL` | context service | `http://127.0.0.1:7474` |
-| `CONTEXT_URL` | agents | `http://127.0.0.1:8000` |
+| `RELATE_PW` | relate, context service | `demo` |
+| `RELATE_URL` | context service (native only; Compose sets it) | `http://127.0.0.1:7474` |
+| `CONTEXT_URL` | agents (native only; Compose sets it) | `http://127.0.0.1:8000` |
+| `CONTEXT_PORT`, `RELATE_HTTP`, `RELATE_BOLT` | published ports | 8000 / 7474 / 7687 |
 | `LLM_API_KEY`, `LLM_MODEL` | agents | — (required) |
 | `LLM_TEMPERATURE` | agents | unset (some models reject it) |
 | `LLM_TIMEOUT_SECONDS` | agents | 60 |
@@ -192,6 +209,7 @@ context_service/           FastAPI: 5 tools, guard, epoch, SSE /events, /metrics
   tools_schema.py          the 5 strict tool definitions, shared with the agents
 agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts)
 ui/index.html              the console (served at /)
+docker-compose.yml, docker/  relate image (pinned, checksum-verified) and one Python image for the service and agents
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
 tests/                     replay + negative paths against a real relate serve; mocked-model loop
 ops-room-design-document.md  the full design, with revision notes for where the build differs
@@ -201,7 +219,7 @@ ops-room-design-document.md  the full design, with revision notes for where the 
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console, 21 tests | Docker Compose, demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console, Docker Compose, 21 tests | Demo video |
 
 ## License
 

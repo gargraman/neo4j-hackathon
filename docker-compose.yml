@@ -1,0 +1,72 @@
+# Ops Room: relate + context service (API and console) + three agents.
+#   cp .env.example .env    # set LLM_API_KEY and LLM_MODEL (RELATE_PW defaults to "demo")
+#   docker compose up --build
+#   open http://127.0.0.1:8000/
+# Every `up` serves a fresh copy of the seeded store. Ports are published on 127.0.0.1 only.
+name: opsroom
+
+x-agent: &agent
+  build: { context: ., dockerfile: docker/app.Dockerfile }
+  image: opsroom-app
+  command: ["python", "-m", "agents.loop"]
+  restart: unless-stopped
+  init: true          # forward SIGTERM so `docker compose down` is quick
+  depends_on:
+    context: { condition: service_healthy }
+
+x-agent-env: &agent-env
+  CONTEXT_URL: http://context:8000
+  LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
+  LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+  LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+  POLL_SECONDS: ${POLL_SECONDS:-2}
+  SETTLE_SECONDS: ${SETTLE_SECONDS:-3}
+
+services:
+  relate:
+    build: { context: ., dockerfile: docker/relate.Dockerfile }
+    image: opsroom-relate
+    init: true
+    environment:
+      RELATE_PW: ${RELATE_PW:-demo}
+    ports:
+      - "127.0.0.1:${RELATE_HTTP:-7474}:7474"
+      - "127.0.0.1:${RELATE_BOLT:-7687}:7687"
+
+  context:
+    build: { context: ., dockerfile: docker/app.Dockerfile }
+    image: opsroom-app
+    init: true
+    environment:
+      RELATE_URL: http://relate:7474
+      RELATE_PW: ${RELATE_PW:-demo}
+    ports:
+      - "127.0.0.1:${CONTEXT_PORT:-8000}:8000"
+    depends_on:
+      relate: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  agent-aircraft:
+    <<: *agent
+    environment:
+      <<: *agent-env
+      ROLE: aircraft
+
+  agent-crew:
+    <<: *agent
+    environment:
+      <<: *agent-env
+      ROLE: crew
+      CREW_DECIDE_DELAY_SECONDS: ${CREW_DECIDE_DELAY_SECONDS:-0}
+
+  agent-passenger:
+    <<: *agent
+    environment:
+      <<: *agent-env
+      ROLE: passenger
+      DEMO_STAGGER_SECONDS: ${DEMO_STAGGER_SECONDS:-10}

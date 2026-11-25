@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+bin
+data/work
+examples
+tests
+**/__pycache__
+.pytest_cache
+.DS_Store
+.claude
+*.md
