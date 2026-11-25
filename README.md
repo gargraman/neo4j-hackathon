@@ -56,7 +56,9 @@ You need an OpenAI API key. Pick one of two ways to run.
 
 ### A. Docker Compose (recommended)
 
-Requirements: Docker with Compose v2. Tested on macOS arm64 (OrbStack). The `amd64` image path uses the same Dockerfile with that architecture's checksum, but it hasn't been run yet.
+Requirements: Docker with Compose v2. Tested end to end on macOS arm64 (OrbStack).
+
+On **amd64**, the upstream Relate binary needs a CPU with **x86-64-v3** (AVX2): Intel Haswell (2013) or AMD Excavator (2015) and newer. On an older CPU, or under emulation without AVX2 (Rosetta, for example), the `relate` container exits with `CPU ISA level is lower than required`. Apple Silicon Macs use the native arm64 image and aren't affected. The amd64 images were tested under emulation: the Python image ran the full scene, and the Relate binary served and queried the store under QEMU with a v3 CPU. They have not been run on real amd64 hardware.
 
 ```bash
 cp .env.example .env              # set LLM_API_KEY and LLM_MODEL (rehearsed with gpt-5-mini)

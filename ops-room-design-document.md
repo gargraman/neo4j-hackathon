@@ -33,7 +33,7 @@ The build follows this document except where listed here. The figures in the bod
 | `DEMO_STAGGER_SECONDS` | 4, between read and write | 10, once per turn before the first rebooking | Measured model latency (about 5 s per call) |
 | Passenger end-of-turn check | (none) | If `missed_connections` still has rows when the model stops, the agent harness re-prompts it once | The model sometimes stopped after one passenger. Disclosed in the README. |
 | UI (13.3, 13.7) | Separate `ui` nginx service on port 3000 | One static page served by the context service at `/` on 8000 | One fewer service, no CORS, and 3000 is a commonly taken port |
-| Compose images (13.2, 13.6) | One Dockerfile per directory, `bookworm-slim`, `latest` release | `docker/relate.Dockerfile` (pinned v1.2.0, SHA-256 checked, `trixie-slim`) and one `docker/app.Dockerfile` for the service and agents | The Linux binary needs glibc 2.39, and bookworm has 2.36. Pinning plus the checksum close `K4r`. Tested on macOS arm64, which closes `V2`/`V3` for arm64. |
+| Compose images (13.2, 13.6) | One Dockerfile per directory, `bookworm-slim`, `latest` release | `docker/relate.Dockerfile` (pinned v1.2.0, SHA-256 checked, `trixie-slim`) and one `docker/app.Dockerfile` for the service and agents | The Linux binary needs glibc 2.39, and bookworm has 2.36. Pinning plus the checksum close `K4r`. Tested on macOS arm64, which closes `V2`/`V3` for arm64. The amd64 binary needs x86-64-v3 (AVX2); it was tested under emulation only. |
 | Compose store | Bind-mounted `./data` (mutated by runs) | The seeded store is baked into the image, and each start serves a fresh copy | Every demo starts at the same point, and the committed store never changes |
 
 ### How to read this document
