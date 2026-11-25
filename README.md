@@ -101,7 +101,25 @@ uv run python scripts/rehearse.py --mode baseline --runs 10
 | --- | --- | --- |
 | `data/opsroom/` | The seeded store before any incident: 23 nodes, 31 relationships. The demo starts here. | yes |
 | `data/work/opsroom/` | The working copy that `dev_up.sh` serves. It's recreated from `data/opsroom/` on every start, so the committed store never changes. | no |
+| `examples/after-incident.rl` | A single-file snapshot of the store after one clean live shared-mode run (32 nodes). You can open it without running anything. | yes |
 | `seed/seed.py` | Rebuilds `data/opsroom/` from scratch (embedded mode). Run it with no server running. | yes |
+
+**Inspect the finished graph with no setup beyond the binary.** Use `--read-only`; a plain open checkpoints the bundle and modifies it.
+
+```bash
+export DO_NOT_TRACK=1
+# Why was Priya rebooked? The decision traces back to the facts and the agents that reported them.
+bin/relate -d examples/after-incident.rl --read-only --mode table \
+  "MATCH (ag:Agent)-[:MADE]->(d:Decision {kind:'rebook_passenger'})-[:BASED_ON]->(k:Fact)<-[:POSTED]-(src:Agent)
+   RETURN d.id, ag.id AS decided_by, k.id AS fact, src.id AS reported_by, k.text ORDER BY k.seq"
+# The whole shared context, in write order
+bin/relate -d examples/after-incident.rl --read-only --mode table \
+  "MATCH (a:Agent)-[:POSTED|MADE]->(n) RETURN n.seq, n.id, a.id AS by, n.kind, coalesce(n.text, n.action) ORDER BY n.seq"
+```
+
+Sam's rejected rebooking is **not** in the store. That's the point: a stale write leaves nothing behind. The rejection shows up in the event stream (`/events`) and in the counters (`/admin/stats`, `/metrics`). The `D` number it burned is the only trace.
+
+Regenerate the snapshot (stack running): `uv run python scripts/rehearse.py --mode shared --runs 1 --snapshot examples/after-incident.rl`. It's written only if that run is fully clean.
 
 All people, flights and crews are synthetic. Airport coordinates are approximate public locations.
 
@@ -168,7 +186,7 @@ ops-room-design-document.md  the full design, with revision notes for where the 
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, 20 tests | UI (one screen, four panels), Docker Compose, single-file `after-incident.rl` example, demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, 20 tests | UI (one screen, four panels), Docker Compose, demo video |
 
 ## License
 

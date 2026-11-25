@@ -3,6 +3,7 @@
 Usage (stack running via scripts/dev_up.sh):
     uv run python scripts/rehearse.py --mode shared --runs 10
     uv run python scripts/rehearse.py --mode baseline --runs 10
+    uv run python scripts/rehearse.py --mode shared --runs 1 --snapshot examples/after-incident.rl
 
 Per run: set mode, reset, post the operator's F12 delay, wait until no event
 has arrived for --quiet seconds (capped at --cap), then read /admin/stats and
@@ -12,6 +13,9 @@ Clean shared run = >=1 stale rejection, 0 conflicts, F56 cancelled, AND Priya (P
 rebooked with a `why` that cites the operator's and the aircraft agent's delay facts.
 A run is VOID (excluded from the score, counted separately) when no agent wrote
 anything after K1 - that is an outage (e.g. the model API unreachable), not a result.
+
+--snapshot PATH: after the last run, if it was fully clean, clone the served store
+(read-only; `relate clone` does not write the source) into PATH (.rl = single file).
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import subprocess
+from pathlib import Path
 import queue
 import threading
 import time
@@ -82,6 +88,20 @@ def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float) -> d
     }
 
 
+def snapshot(last: dict, mode: str, store: Path, dest: Path) -> None:
+    clean = (last["stale"] >= 1 and last["conflicts"] == 0 and last["f56"] == "cancelled"
+             and last["priya"] and last["why_ok"]) if mode == "shared" else last["conflicts"] >= 1
+    if last["void"] or not clean:
+        print(f"snapshot skipped: last run was not clean ({mode})")
+        return
+    relate = Path(__file__).resolve().parent.parent / "bin" / "relate"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        dest.unlink() if dest.is_file() else subprocess.run(["rm", "-rf", str(dest)], check=True)
+    subprocess.run([str(relate), "clone", str(store), str(dest)], check=True)
+    print(f"snapshot written: {dest}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8000")
@@ -89,6 +109,8 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--quiet", type=float, default=40)
     ap.add_argument("--cap", type=float, default=150)
+    ap.add_argument("--snapshot", help="clone the store after a clean last run into this path")
+    ap.add_argument("--store", default="data/work/opsroom", help="store directory being served")
     a = ap.parse_args()
     # Every run resets the shared store, so two rehearsals at once wreck each other's runs.
     lock = open("/tmp/opsroom-rehearse.lock", "w")
@@ -102,6 +124,8 @@ def main() -> None:
         r = one_run(c, a.url, a.mode, a.quiet, a.cap)
         results.append(r)
         print(f"run {i:>2}: " + json.dumps(r), flush=True)
+    if a.snapshot:
+        snapshot(results[-1], a.mode, Path(a.store), Path(a.snapshot))
     void = sum(1 for r in results if r["void"])
     valid = [r for r in results if not r["void"]]
     priya = sum(1 for r in valid if r["priya"])
