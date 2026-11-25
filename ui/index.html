@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ops Room</title>
+<!--
+  Ops Room console. One static file, no build, no CDN: served by the context service at GET /.
+  Data: SSE /events?replay=1 (the shared context, in write order), /flights, /admin/stats.
+  Actions: /admin/mode, /admin/reset, /tools/post_fact (as the operator), /tools/run_query why.
+-->
+<style>
+  :root {
+    --bg: #0e1013; --panel: #15181d; --raise: #1b1f26; --line: #272c35; --line-2: #333a45;
+    --text: #e7e9ec; --muted: #9aa3ae; --faint: #6c7581;
+    --accent: #f2a93b; --accent-ink: #1a1306; --accent-soft: rgba(242,169,59,.14);
+    --bad: #f06a5f; --bad-soft: rgba(240,106,95,.12); --bad-line: rgba(240,106,95,.55);
+    --ok: #9aa3ae;
+    --radius: 6px;
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #f4f5f7; --panel: #ffffff; --raise: #f7f8fa; --line: #e1e4e8; --line-2: #cfd4da;
+    --text: #15181d; --muted: #545d68; --faint: #77808b;
+    --accent: #a85f00; --accent-ink: #ffffff; --accent-soft: rgba(168,95,0,.10);
+    --bad: #c23a2e; --bad-soft: rgba(194,58,46,.08); --bad-line: rgba(194,58,46,.5);
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans);
+    display: flex; flex-direction: column; height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------------------------------------------------------------- header */
+  header {
+    display: flex; align-items: center; gap: 20px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+  .brand h1 { margin: 0; font-size: 17px; letter-spacing: .02em; font-weight: 650; }
+  .brand .tag { color: var(--muted); font-size: 13px; }
+  .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .conn[data-state="live"] .dot { background: var(--accent); }
+  .conn[data-state="down"] .dot { background: var(--bad); }
+
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 2px; background: var(--bg); }
+  .seg button {
+    border: 0; background: none; padding: 6px 12px; border-radius: 4px; cursor: pointer;
+    color: var(--muted); font-weight: 550; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: var(--raise); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .seg button:disabled { cursor: not-allowed; opacity: .55; }
+
+  .btn {
+    border: 1px solid var(--line-2); background: var(--raise); padding: 7px 14px; border-radius: var(--radius);
+    cursor: pointer; font-weight: 550; white-space: nowrap; transition: transform .08s;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { cursor: not-allowed; opacity: .55; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { background: none; border-color: transparent; color: var(--muted); padding: 7px 8px; }
+  .btn.ghost:hover { color: var(--text); }
+
+  .banner {
+    display: none; padding: 8px 20px; background: var(--bad-soft); color: var(--bad);
+    border-bottom: 1px solid var(--bad-line); font-size: 13px;
+  }
+  .banner.show { display: block; }
+
+  /* ----------------------------------------------------------- story strip */
+  .story {
+    display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .beat { padding: 10px 16px 12px; border-right: 1px solid var(--line); position: relative; min-width: 0; }
+  .beat:last-child { border-right: 0; }
+  .beat::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: transparent;
+    transition: background .3s;
+  }
+  .beat .n { font: 600 11px var(--mono); color: var(--faint); letter-spacing: .06em; }
+  .beat .t { font-weight: 600; margin-top: 2px; color: var(--muted); }
+  .beat .d { font-size: 12px; color: var(--faint); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .beat[data-state="done"]::before { background: var(--accent); }
+  .beat[data-state="done"] .t { color: var(--text); }
+  .beat[data-state="done"] .d { color: var(--muted); }
+  .beat[data-state="done"] .n { color: var(--accent); }
+  .beat[data-state="bad"]::before { background: var(--bad); }
+  .beat[data-state="bad"] .t, .beat[data-state="bad"] .n { color: var(--bad); }
+  .beat[data-state="bad"] .d { color: var(--muted); }
+
+  /* ------------------------------------------------------------------ main */
+  main { flex: 1; display: grid; grid-template-columns: minmax(400px, 30%) 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+  section.block { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  section.block:last-child { border-bottom: 0; }
+  h2 { margin: 0 0 10px; font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  h2 .aside { text-transform: none; letter-spacing: 0; font-weight: 500; float: right; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+  .stat { padding-right: 8px; }
+  .stat + .stat { border-left: 1px solid var(--line); padding-left: 12px; }
+  .stat .v { font: 600 26px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .stat.bad .v { color: var(--bad); }
+  .modeline { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+  .modeline b { color: var(--text); font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; font-weight: 600; color: var(--faint); padding: 0 4px 6px; letter-spacing: .03em; }
+  td { padding: 6px 4px; border-top: 1px solid var(--line); white-space: nowrap; }
+  td.num, th.num { text-align: right; }
+  tr.flash td { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+  .delay { color: var(--accent); }
+  .status { font-size: 12px; color: var(--muted); }
+  .status.cancelled { color: var(--bad); font-weight: 600; }
+  tr.cancelled td:not(.st) { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--bad-line); }
+
+  /* why panel */
+  .why-empty { color: var(--faint); font-size: 13px; }
+  .why-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+  .why-head .id { font: 600 15px var(--mono); }
+  .why-by { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .trace { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--accent); }
+  .trace li { padding: 6px 0 6px 10px; }
+  .trace .fid { font: 600 13px var(--mono); margin-right: 6px; }
+  .trace .src { font-size: 12px; color: var(--muted); }
+  .cypher {
+    margin-top: 12px; font: 11.5px/1.5 var(--mono); color: var(--muted); background: var(--bg);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; overflow-x: auto; white-space: pre;
+  }
+  .skel { height: 12px; border-radius: 3px; background: var(--raise); margin: 8px 0; }
+
+  /* -------------------------------------------------------------- timeline */
+  .tl { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+  .tl-head, .row, .lanes-bg { display: grid; grid-template-columns: var(--cols); }
+  :root { --cols: 44px minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); }
+  .tl-head { border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tl-head > div { padding: 10px 12px; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .tl-head > div small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); font-size: 12px; }
+  .tl-head .g { display: flex; align-items: flex-end; }
+  .tl-body { overflow: auto; min-height: 0; position: relative; }
+  .lanes-bg { position: absolute; inset: 0; pointer-events: none; }
+  .lanes-bg div { border-right: 1px solid var(--line); }
+  .lanes-bg div:last-child { border-right: 0; }
+  .rows { position: relative; padding: 6px 0 24px; min-height: 100%; }
+  .rows > .row { position: relative; }
+  .row { align-items: start; }
+  .gutter { font: 12px var(--mono); color: var(--faint); text-align: right; padding: 10px 8px 0 0; }
+  .gutter.x { color: var(--bad); }
+
+  .card {
+    margin: 3px 8px; padding: 7px 10px; border-radius: var(--radius); background: var(--panel);
+    border: 1px solid var(--line); transition: box-shadow .2s, border-color .2s;
+  }
+  .card.enter { animation: enter .22s ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .card .top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .card .id { font: 650 13px var(--mono); }
+  .card .kind { font-size: 12px; color: var(--muted); }
+  .card .fl { margin-left: auto; font: 12px var(--mono); color: var(--muted); }
+  .card .txt { margin-top: 2px; font-size: 13.5px; }
+  .card .foot { margin-top: 5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .chip {
+    font: 11.5px var(--mono); padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 3px;
+    background: none; cursor: pointer; color: var(--muted);
+  }
+  .chip:hover { color: var(--text); border-color: var(--muted); }
+  .why-btn { margin-left: auto; border: 1px solid var(--line-2); background: none; border-radius: 4px; padding: 2px 9px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .why-btn:hover, .why-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .card.decision { border-left: 3px solid var(--line-2); }
+  .card.hl { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .card.cause { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+
+  .card.rejected { background: var(--bad-soft); border-color: var(--bad-line); border-left: 3px solid var(--bad); }
+  .card.rejected .id { text-decoration: line-through; text-decoration-color: var(--bad); }
+  .flag { font: 650 11px var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--bad); }
+  .reason { margin-top: 6px; font-size: 13px; }
+  .reason .cause-link { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; font: inherit; }
+  .card.conflict { border-color: var(--bad-line); border-left: 3px solid var(--bad); }
+
+  .empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: var(--bg);
+  }
+  .empty .box { max-width: 460px; text-align: left; }
+  .empty h3 { margin: 0 0 6px; font-size: 16px; }
+  .empty p { margin: 0 0 14px; color: var(--muted); }
+  .empty ol { margin: 0 0 16px; padding-left: 18px; color: var(--muted); font-size: 13px; }
+
+  .working { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .working .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 1100px) {
+    body { height: auto; min-height: 100dvh; }
+    main { grid-template-columns: 1fr; }
+    aside { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+    .story { grid-template-columns: repeat(5, minmax(140px, 1fr)); overflow-x: auto; }
+    .tl-body { min-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Ops Room</h1>
+    <span class="tag">Three agents, one shared graph, no messages</span>
+  </div>
+  <span class="conn" id="conn" data-state="connecting" title="Event stream from the context service"><span class="dot"></span><span id="connText">Connecting</span></span>
+  <div class="seg" role="group" aria-label="Mode">
+    <button type="button" id="modeShared" aria-pressed="true" title="Version guard on: stale writes are rejected">Shared context</button>
+    <button type="button" id="modeBaseline" aria-pressed="false" title="Version guard off: same agents, same timing">Baseline</button>
+  </div>
+  <button type="button" class="btn" id="resetBtn" title="Wipe the shared context and start a new run">Reset</button>
+  <button type="button" class="btn primary" id="runBtn" title="Reset, then the operator delays F12 by 90 minutes">Run scenario</button>
+  <button type="button" class="btn ghost" id="themeBtn" aria-label="Toggle light or dark theme">Light</button>
+</header>
+<div class="banner" id="banner" role="alert"></div>
+
+<nav class="story" aria-label="Scenario progress">
+  <div class="beat" id="b1"><div class="n">01</div><div class="t">Delay</div><div class="d">Operator delays F12 by 90 min</div></div>
+  <div class="beat" id="b2"><div class="n">02</div><div class="t">Cascade</div><div class="d">Aircraft agent delays the next legs</div></div>
+  <div class="beat" id="b3"><div class="n">03</div><div class="t">Crew limit</div><div class="d">Crew agent cancels the leg it can't fly</div></div>
+  <div class="beat" id="b4"><div class="n">04</div><div class="t" id="b4t">Stale write blocked</div><div class="d" id="b4d">A rebook based on an old read is rejected</div></div>
+  <div class="beat" id="b5"><div class="n">05</div><div class="t">Rebooked</div><div class="d">Priya moves to a flight that still works</div></div>
+</nav>
+
+<main>
+  <aside>
+    <section class="block" aria-labelledby="hStats">
+      <h2 id="hStats">This run <span class="aside mono muted" id="epoch"></span></h2>
+      <div class="stats">
+        <div class="stat"><div class="v" id="sSeq">0</div><div class="k">Store seq</div></div>
+        <div class="stat"><div class="v" id="sAcc">0</div><div class="k">Accepted</div></div>
+        <div class="stat" id="sRejBox"><div class="v" id="sRej">0</div><div class="k">Stale blocked</div></div>
+        <div class="stat" id="sConBox"><div class="v" id="sCon">0</div><div class="k" title="Decisions whose target flight was already cancelled or full">Conflicts</div></div>
+      </div>
+      <p class="modeline" id="modeline"></p>
+    </section>
+
+    <section class="block" aria-labelledby="hFlights">
+      <h2 id="hFlights">Flights <span class="aside muted">times UTC</span></h2>
+      <table>
+        <thead><tr><th>Flight</th><th>Route</th><th class="num">Dep</th><th class="num">Delay</th><th class="num">Seats</th><th>Status</th><th class="num" title="ctx_seq: the store seq of the last write that changed this flight">ver</th></tr></thead>
+        <tbody id="flights">
+          <tr><td colspan="7"><div class="skel"></div><div class="skel"></div><div class="skel"></div></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="block" aria-labelledby="hWhy" aria-live="polite">
+      <h2 id="hWhy">Why?</h2>
+      <div id="why"><p class="why-empty">Pick <b>Why?</b> on any decision to trace it back through the graph to the facts and the agents that reported them.</p></div>
+    </section>
+  </aside>
+
+  <section class="tl" aria-label="Shared context timeline">
+    <div class="tl-head">
+      <div class="g"><span class="working" id="working" hidden><span class="dot"></span></span></div>
+      <div>Operator<small>Human trigger</small></div>
+      <div>Aircraft<small>Follows rotations</small></div>
+      <div>Crew<small>Duty limits</small></div>
+      <div>Passenger<small>Connections</small></div>
+    </div>
+    <div class="tl-body" id="tlBody">
+      <div class="rows" id="rows"></div>
+      <div class="empty" id="empty">
+        <div class="box">
+          <h3>The shared context is empty</h3>
+          <p>Every write any agent makes lands here, in store order. Agents never message each other; this is all they share.</p>
+          <ol>
+            <li>Pick <b>Shared context</b> or <b>Baseline</b> above.</li>
+            <li>Press <b>Run scenario</b>. The operator delays F12 by 90 minutes, and the agents take it from there.</li>
+            <li>A run takes about a minute. Then pick <b>Why?</b> on Priya's rebooking.</li>
+          </ol>
+          <button type="button" class="btn primary" id="runBtn2">Run scenario</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="sr" aria-live="assertive" id="announce"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const LANES = ["operator", "aircraft", "crew", "passenger"];
+  const KIND = {
+    delay: "Delay", crew_timeout: "Crew timeout", missed_connection: "Missed connection", note: "Note to operator",
+    cancel_flight: "Cancel flight", rebook_passenger: "Rebook", hold_flight: "Hold flight",
+  };
+  const QUIET_MS = 25000;  // the cascade leaves ~17 s gaps between agent turns
+  const OPERATOR_FACT = { kind: "delay", flight_id: "F12", text: "F12 delayed 90 min, technical", delay_minutes: 90, passenger_id: null };
+
+  const S = { mode: "shared", epoch: null, events: [], seen: new Set(), lastEventAt: 0, busy: false, whyId: null, flightVer: {} };
+
+  // ------------------------------------------------------------------ theme
+  const root = document.documentElement;
+  const sysLight = matchMedia("(prefers-color-scheme: light)");
+  function applyTheme(t) { root.dataset.theme = t; $("themeBtn").textContent = t === "light" ? "Dark" : "Light"; }
+  applyTheme(localStorage.getItem("opsroom-theme") || (sysLight.matches ? "light" : "dark"));
+  $("themeBtn").onclick = () => { const t = root.dataset.theme === "light" ? "dark" : "light"; localStorage.setItem("opsroom-theme", t); applyTheme(t); };
+
+  // ------------------------------------------------------------------- http
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { "content-type": "application/json", ...(opts.headers || {}) } });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = Array.isArray(body?.detail) ? body.detail.map((d) => d.msg).join("; ") : body?.detail;
+      throw new Error(body?.error?.hint || detail || `HTTP ${res.status} on ${path}`);
+    }
+    return body;
+  }
+  function showError(msg) { const b = $("banner"); b.textContent = msg; b.classList.toggle("show", !!msg); }
+
+  // ------------------------------------------------------------------- mode
+  function renderMode() {
+    $("modeShared").setAttribute("aria-pressed", S.mode === "shared");
+    $("modeBaseline").setAttribute("aria-pressed", S.mode === "baseline");
+    renderStory();
+  }
+  // The mode a run actually ran in is stamped on its events; the toggle only sets the next run.
+  const runMode = () => (S.events.length ? S.events[S.events.length - 1].mode : S.mode);
+  async function setMode(m) {
+    if (m === S.mode || S.busy) return;
+    try { const r = await api("/admin/mode", { method: "POST", body: JSON.stringify({ mode: m }) }); S.mode = r.mode; renderMode(); showError(""); }
+    catch (e) { showError(`Couldn't switch mode: ${e.message}`); }
+  }
+  $("modeShared").onclick = () => setMode("shared");
+  $("modeBaseline").onclick = () => setMode("baseline");
+
+  // --------------------------------------------------------------- actions
+  function setBusy(b) {
+    S.busy = b;
+    for (const id of ["runBtn", "runBtn2", "resetBtn", "modeShared", "modeBaseline"]) $(id).disabled = b;
+    $("runBtn").textContent = b ? "Running" : "Run scenario";
+  }
+  async function reset() {
+    await api("/admin/reset", { method: "POST" });
+  }
+  async function run() {
+    if (S.busy) return;
+    setBusy(true); showError("");
+    try {
+      await reset();
+      await new Promise((r) => setTimeout(r, 500));  // let the agents see the new epoch first
+      await api("/tools/post_fact", { method: "POST", headers: { "X-Agent-Id": "operator" }, body: JSON.stringify(OPERATOR_FACT) });
+      S.lastEventAt = Date.now();
+      tickWorking();
+    } catch (e) { showError(`Couldn't start the run: ${e.message}`); setBusy(false); }
+  }
+  $("runBtn").onclick = run;
+  $("runBtn2").onclick = run;
+  $("resetBtn").onclick = async () => { try { await reset(); showError(""); } catch (e) { showError(`Couldn't reset: ${e.message}`); } };
+
+  // The run is "working" until the shared context has been quiet for a while.
+  let workTimer = null;
+  function tickWorking() {
+    clearTimeout(workTimer);
+    const active = S.lastEventAt > 0 && Date.now() - S.lastEventAt < QUIET_MS;
+    const w = $("working");
+    w.hidden = !active;
+    w.innerHTML = '<span class="dot"></span>';
+    w.title = "Agents are working";
+    if (!active && S.busy) setBusy(false);
+    if (active) workTimer = setTimeout(tickWorking, 1000);
+  }
+
+  // ------------------------------------------------------------ stats/flights
+  let refreshTimer = null;
+  function refreshSoon() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 150); }
+  async function refresh() {
+    try {
+      const [st, fl] = await Promise.all([api("/admin/stats"), api("/flights")]);
+      $("sSeq").textContent = st.seq; $("sAcc").textContent = st.accepted;
+      $("sRej").textContent = st.rejected_stale; $("sCon").textContent = st.conflicts;
+      $("sConBox").classList.toggle("bad", st.conflicts > 0);
+      if (st.mode !== S.mode) { S.mode = st.mode; renderMode(); }
+      renderFlights(fl.flights);
+    } catch (e) { showError(`Context service unreachable: ${e.message}`); }
+  }
+  const hhmm = (iso) => (iso || "").slice(11, 16);
+  function renderFlights(rows) {
+    const tb = $("flights"); tb.textContent = "";
+    for (const f of rows) {
+      const tr = document.createElement("tr");
+      const changed = S.flightVer[f.id] !== undefined && S.flightVer[f.id] !== f.ctx_seq;
+      S.flightVer[f.id] = f.ctx_seq;
+      if (changed) tr.className = "flash";
+      if (f.status === "cancelled") tr.classList.add("cancelled");
+      tr.innerHTML = `<td class="mono"><b></b></td><td class="mono"></td><td class="num mono"></td><td class="num mono"></td>
+        <td class="num mono"></td><td class="st"><span class="status"></span></td><td class="num mono muted"></td>`;
+      const c = tr.children;
+      c[0].firstChild.textContent = f.id;
+      c[1].textContent = `${f.origin} → ${f.dest}`;
+      c[2].textContent = hhmm(f.est_dep);
+      c[3].textContent = f.delay_min > 0 ? `+${f.delay_min}` : "";
+      if (f.delay_min > 0) c[3].classList.add("delay");
+      c[4].textContent = f.seats_free;
+      const s = c[5].firstChild; s.textContent = f.status.replace("_", " "); if (f.status === "cancelled") s.classList.add("cancelled");
+      c[6].textContent = f.ctx_seq;
+      tb.appendChild(tr);
+    }
+  }
+
+  // --------------------------------------------------------------- timeline
+  function clearRun() {
+    S.events = []; S.seen.clear(); S.whyId = null; S.flightVer = {};
+    $("rows").innerHTML = '<div class="lanes-bg" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div></div>';
+    renderWhyEmpty(); renderStory(); updateEmpty();
+  }
+  function updateEmpty() { $("empty").hidden = S.events.length > 0; }
+
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function cardFor(e) {
+    const card = el("article", "card");
+    if (Date.now() - (Date.parse(e.ts) || 0) < 3000) card.classList.add("enter");  // animate live writes, not the replayed backlog
+    card.dataset.id = e.id || "";
+    const rejected = e.result === "rejected";
+    const isDec = e.type === "Decision";
+    if (isDec) card.classList.add("decision");
+    if (rejected) card.classList.add("rejected");
+    if (e.conflict) card.classList.add("conflict");
+
+    if (rejected || e.conflict) {
+      card.appendChild(el("div", "flag", rejected ? (e.error === "stale_write" ? "Rejected: stale write" : `Rejected: ${e.error || "error"}`) : "Conflict"));
+    }
+    const top = el("div", "top");
+    top.append(el("span", "id", e.id || ""), el("span", "kind", KIND[e.kind] || e.kind || ""));
+    if (e.flight) top.appendChild(el("span", "fl", e.flight));
+    card.appendChild(top);
+    if (e.text) card.appendChild(el("div", "txt", e.text));
+
+    if (rejected && e.error === "stale_write") {
+      const cause = S.events.find((x) => x.result === "accepted" && x.seq === e.ctx_seq);
+      const r = el("div", "reason");
+      r.append(`Read at seq ${e.base_seq}, but ${e.flight_id || e.flight} changed at seq ${e.ctx_seq}`);
+      if (cause) {
+        r.append(" by ");
+        const b = el("button", "cause-link", `${cause.id} (${cause.by})`);
+        b.type = "button";
+        b.onmouseenter = b.onfocus = () => mark(cause.id, "cause", true);
+        b.onmouseleave = b.onblur = () => mark(cause.id, "cause", false);
+        b.onclick = () => scrollToCard(cause.id);
+        r.append(b);
+      }
+      r.append(". Nothing was written.");
+      card.appendChild(r);
+    } else if (rejected && e.hint) {
+      card.appendChild(el("div", "reason", e.hint));
+    }
+    if (e.conflict) {
+      const cancel = S.events.find((x) => x.result === "accepted" && x.kind === "cancel_flight" && x.flight === e.flight);
+      const r = el("div", "reason");
+      if (cancel) {
+        r.append(`${e.flight} was already cancelled at seq ${cancel.seq} by `);
+        const b = el("button", "cause-link", `${cancel.id} (${cancel.by})`);
+        b.type = "button";
+        b.onmouseenter = b.onfocus = () => mark(cancel.id, "cause", true);
+        b.onmouseleave = b.onblur = () => mark(cancel.id, "cause", false);
+        b.onclick = () => scrollToCard(cancel.id);
+        r.append(b, ". The guard is off, so the write went through.");
+      } else {
+        r.append(`${e.flight} was already cancelled or full when this was written. The guard is off, so it went through.`);
+      }
+      card.appendChild(r);
+    }
+
+    const foot = el("div", "foot");
+    if (e.based_on && e.based_on.length) {
+      foot.append("based on");
+      for (const k of e.based_on) {
+        const c = el("button", "chip", k); c.type = "button"; c.title = `Highlight ${k}`;
+        c.onmouseenter = c.onfocus = () => mark(k, "hl", true);
+        c.onmouseleave = c.onblur = () => mark(k, "hl", false);
+        c.onclick = () => scrollToCard(k);
+        foot.appendChild(c);
+      }
+    }
+    if (isDec && !rejected) {
+      const w = el("button", "why-btn", "Why?"); w.type = "button"; w.setAttribute("aria-pressed", "false");
+      w.dataset.why = e.id;
+      w.onclick = () => showWhy(e);
+      foot.appendChild(w);
+    }
+    if (foot.childNodes.length) card.appendChild(foot);
+    return card;
+  }
+
+  function addEvent(e) {
+    const key = `${e.epoch}|${e.ts}|${e.id}|${e.result}`;
+    if (S.seen.has(key)) return;
+    S.seen.add(key);
+    if (e.type === "Admin") {
+      if (e.result === "reset") { S.epoch = e.epoch; clearRun(); }
+      if (S.epoch === null) S.epoch = e.epoch;
+      if (e.mode && e.mode !== S.mode) { S.mode = e.mode; renderMode(); }
+      refreshSoon();
+      return;
+    }
+    if (S.epoch === null) S.epoch = e.epoch;
+    if (e.epoch !== S.epoch) return;
+    S.events.push(e);
+    S.lastEventAt = Date.parse(e.ts) || Date.now();
+    const body = $("tlBody");
+    const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
+
+    const row = el("div", "row");
+    const g = el("div", "gutter mono" + (e.result === "rejected" ? " x" : ""), e.result === "rejected" ? "×" : String(e.seq));
+    g.title = e.result === "rejected" ? "Rejected: no seq, nothing written" : `store seq ${e.seq}`;
+    row.appendChild(g);
+    const lane = Math.max(0, LANES.indexOf(e.by));
+    for (let i = 0; i < 4; i++) row.appendChild(i === lane ? cardFor(e) : el("div"));
+    $("rows").appendChild(row);
+    if (atBottom) body.scrollTop = body.scrollHeight;
+
+    if (e.result === "rejected") announce(`${e.by} write rejected: ${e.text || e.id}, stale read.`);
+    if (e.conflict) announce(`Conflict: ${e.text || e.id}.`);
+    updateEmpty(); renderStory(); refreshSoon(); tickWorking();
+    // Deep link for demos: /#why=D2 opens that decision's trace as soon as it is in the stream.
+    const m = location.hash.match(/why=(D\d+)/);
+    if (m && e.id === m[1] && e.result === "accepted" && S.whyId !== e.id) showWhy(e);
+  }
+
+  function cardsFor(id) { return document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"]`); }
+  function mark(id, cls, on) { cardsFor(id).forEach((c) => c.classList.toggle(cls, on)); }
+  function scrollToCard(id) {
+    const c = cardsFor(id)[0]; if (!c) return;
+    c.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    c.classList.add("hl"); setTimeout(() => c.classList.remove("hl"), 1400);
+  }
+  function announce(t) { $("announce").textContent = t; }
+
+  // ------------------------------------------------------------------ story
+  function renderStory() {
+    const ev = S.events, acc = ev.filter((e) => e.result === "accepted");
+    const set = (id, state, d) => { const b = $(id); b.dataset.state = state || ""; if (d) b.querySelector(".d").textContent = d; };
+    const k1 = acc.find((e) => e.type === "Fact" && e.kind === "delay" && e.by === "operator");
+    const casc = acc.filter((e) => e.type === "Fact" && e.kind === "delay" && e.by === "aircraft");
+    const cancel = acc.find((e) => e.kind === "cancel_flight");
+    const stale = ev.find((e) => e.result === "rejected" && e.error === "stale_write");
+    const conflict = acc.find((e) => e.conflict);
+    const priya = acc.find((e) => e.kind === "rebook_passenger" && !e.conflict && e.passenger === "P1");
+
+    set("b1", k1 && "done", k1 ? `${k1.id}: ${k1.text}` : "Operator delays F12 by 90 min");
+    set("b2", casc.length && "done", casc.length ? `${casc.map((e) => `${e.id} ${e.flight}`).join(", ")} delayed` : "Aircraft agent delays the next legs");
+    set("b3", cancel && "done", cancel ? `${cancel.id}: ${cancel.flight} cancelled` : "Crew agent cancels the leg it can't fly");
+    const rm = runMode();
+    $("modeline").innerHTML = (S.mode === "shared"
+      ? "<b>Shared context.</b> Version guard on: a write based on a read older than the flight's latest change is rejected by the store."
+      : "<b>Baseline.</b> Same agents, same feed, same timing. Version guard off, so a stale write goes through.")
+      + (S.events.length && rm !== S.mode ? " <b>Applies to the next run.</b>" : "");
+    $("b4t").textContent = rm === "shared" ? "Stale write blocked" : "Conflict";
+    $("epoch").textContent = S.epoch != null ? `run ${S.epoch} · ${rm}` : "";
+    if (rm === "shared") set("b4", stale && "done", stale ? `${stale.id} rejected: read at ${stale.base_seq}, flight at ${stale.ctx_seq}` : "A rebook based on an old read is rejected");
+    else set("b4", conflict && "bad", conflict ? `${conflict.id}: ${conflict.text}` : "Sam rebooked onto the cancelled flight");
+    set("b5", priya && "done", priya ? `${priya.id}: Priya to ${priya.flight}` : "Priya moves to a flight that still works");
+  }
+
+  // -------------------------------------------------------------------- why
+  function renderWhyEmpty() {
+    $("why").innerHTML = '<p class="why-empty">Pick <b>Why?</b> on any decision to trace it back through the graph to the facts and the agents that reported them.</p>';
+    document.querySelectorAll(".why-btn").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
+  }
+  async function showWhy(e) {
+    if (S.whyId === e.id) { S.whyId = null; renderWhyEmpty(); return; }
+    S.whyId = e.id;
+    document.querySelectorAll(".why-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.why === e.id)));
+    document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
+    const box = $("why");
+    box.innerHTML = '<div class="skel" style="width:40%"></div><div class="skel"></div><div class="skel" style="width:80%"></div>';
+    try {
+      const r = await api("/tools/run_query", { method: "POST", headers: { "X-Agent-Id": "operator" },
+        body: JSON.stringify({ name: "why", flight_id: null, passenger_id: null, crew_id: null, decision_id: e.id }) });
+      if (S.whyId !== e.id) return;
+      box.textContent = "";
+      const head = el("div", "why-head"); head.append(el("span", "id", e.id), el("span", "", (r.rows[0] && r.rows[0].action) || e.text || ""));
+      box.append(head, el("div", "why-by", `decided by ${(r.rows[0] && r.rows[0].decided_by) || e.by}, based on:`));
+      if (!r.rows.length) box.appendChild(el("p", "why-empty", "No evidence links found for this decision."));
+      const ul = el("ul", "trace");
+      for (const row of r.rows) {
+        const li = el("li");
+        li.append(el("span", "fid", row.fact), el("span", "", row.because), el("div", "src", `reported by ${row.reported_by}`));
+        li.onmouseenter = () => mark(row.fact, "hl", true);
+        li.onmouseleave = () => mark(row.fact, "hl", false);
+        ul.appendChild(li);
+        mark(row.fact, "hl", true);
+      }
+      box.appendChild(ul);
+      const agents = [...new Set(r.rows.map((x) => x.reported_by))];
+      if (agents.length > 1) box.appendChild(el("p", "why-by", `Evidence from ${agents.length} different agents (${agents.join(" and ")}). The ${e.by} agent never talked to either; it read their facts from the graph.`));
+      box.appendChild(el("div", "cypher", `// one graph traversal, answered by Relate\nMATCH (ag:Agent)-[:MADE]->(d:Decision {id:'${e.id}'})\n      -[:BASED_ON]->(k:Fact)<-[:POSTED]-(src:Agent)\nRETURN ag.id, k.id, k.text, src.id`));
+    } catch (err) {
+      if (S.whyId === e.id) { box.textContent = ""; box.appendChild(el("p", "why-empty", `Couldn't trace ${e.id}: ${err.message}`)); }
+    }
+  }
+
+  // ------------------------------------------------------------------ stream
+  function connect() {
+    const es = new EventSource("/events?replay=1");
+    const conn = $("conn");
+    es.onopen = () => {
+      conn.dataset.state = "live"; $("connText").textContent = "Live"; showError("");
+      // A reconnect replays the current run's backlog, so start from a clean slate.
+      S.epoch = null; clearRun(); refresh();
+    };
+    es.onmessage = (m) => { try { addEvent(JSON.parse(m.data)); } catch (_) { /* ignore malformed */ } };
+    es.onerror = () => { conn.dataset.state = "down"; $("connText").textContent = "Reconnecting"; };
+  }
+
+  renderMode(); renderStory(); updateEmpty(); refresh(); connect();
+})();
+</script>
+</body>
+</html>

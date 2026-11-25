@@ -256,3 +256,12 @@ async def test_escalated_passenger_drops_out_of_missed_connections(ctx):
              text="no alternative for P9, operator please help", delay_minutes=None, passenger_id="P9")
     missed = await ok(c, "passenger", "run_query", **q("missed_connections"))
     assert [m["passenger_id"] for m in missed["rows"]] == ["P1"]
+
+
+async def test_ui_is_served_at_root(service):
+    r = await service.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    # The page only talks to endpoints that exist on this service.
+    for path in ("/events?replay=1", "/admin/stats", "/flights", "/admin/reset", "/admin/mode",
+                 "/tools/post_fact", "/tools/run_query"):
+        assert path in r.text

@@ -2,7 +2,7 @@
 
 Three AI agents handle an airline delay together. They never message each other. They coordinate only through one shared, versioned graph in **Relate**. When an agent tries to act on a flight that changed after it last read it, the store rejects the write.
 
-> Status: backend and agents are built and rehearsed live. Still to come: the UI, Docker Compose, and observability. See [Status](#status).
+> Status: backend, agents and the live console are built and rehearsed. Still to come: Docker Compose. See [Status](#status).
 
 ## Use case
 
@@ -72,10 +72,24 @@ cp .env.example .env
 # 4. Start relate + context service + 3 agents (Ctrl-C stops everything)
 scripts/dev_up.sh                # or: scripts/dev_up.sh --no-agents
 
-# 5. In a second terminal, watch the shared context live
-uv run python scripts/watch_events.py
+# 5. Open the console and press "Run scenario"
+open http://127.0.0.1:8000/
+```
 
-# 6. Trigger the incident (the operator's delay)
+Use `127.0.0.1`, not `localhost`: on some Macs `localhost` resolves to IPv6 first, where another service may be listening.
+
+**The console** is one static page served by the context service. It has no build step and no CDN, so it works offline. It shows:
+
+- **Story strip.** The five beats of the scenario light up as the agents write. In baseline, beat 4 turns red ("Conflict").
+- **Timeline.** One lane per agent, in store order (`seq`). A rejected write gets a red card that says what the agent read and which write made that read stale. Hover the link to highlight that write.
+- **Flights.** The live flight board, with each flight's version (`ctx_seq`).
+- **Why?** On any decision, traces it through the graph to the facts and the agents that reported them.
+
+The **Shared context / Baseline** toggle applies to the next run. `/#why=D2` opens a decision's trace on load, which is handy for recordings.
+
+Prefer a terminal? `uv run python scripts/watch_events.py` tails the same stream, and this is the trigger the console sends:
+
+```bash
 curl -s 127.0.0.1:8000/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-type: application/json' \
   -d '{"kind":"delay","flight_id":"F12","text":"F12 delayed 90 min, technical","delay_minutes":90,"passenger_id":null}'
 ```
@@ -85,7 +99,7 @@ Switch modes with `curl -X POST 127.0.0.1:8000/admin/mode -d '{"mode":"baseline"
 **Tests** don't need an API key. They start a real `relate serve` on a temporary copy of the store:
 
 ```bash
-uv run pytest       # 20 tests: the full incident replay, baseline, negative paths, the agent tool loop with a mocked model
+uv run pytest       # 21 tests: the full incident replay, baseline, negative paths, the agent tool loop with a mocked model
 ```
 
 **Rehearse** (stack running):
@@ -177,6 +191,7 @@ context_service/           FastAPI: 5 tools, guard, epoch, SSE /events, /metrics
   queries.py               every Cypher statement (reads, validation, guarded writes)
   tools_schema.py          the 5 strict tool definitions, shared with the agents
 agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts)
+ui/index.html              the console (served at /)
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
 tests/                     replay + negative paths against a real relate serve; mocked-model loop
 ops-room-design-document.md  the full design, with revision notes for where the build differs
@@ -186,7 +201,7 @@ ops-room-design-document.md  the full design, with revision notes for where the 
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, 20 tests | UI (one screen, four panels), Docker Compose, demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console, 21 tests | Docker Compose, demo video |
 
 ## License
 
