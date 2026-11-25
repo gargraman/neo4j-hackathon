@@ -1,0 +1,438 @@
+{
+  "format_version": 5,
+  "next_node_id": 23,
+  "next_rel_id": 31,
+  "checkpoint_lsn": 18,
+  "commit_ts": 18,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-86f3f2a9a943e5ea34003641f442d4c9.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 23,
+      "bytes": 2160
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-2a01372edbe468bf9d9a14efb7b6476e.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 31,
+      "bytes": 1658
+    }
+  ],
+  "bytes_per_node": 93.91304347826087,
+  "bytes_per_rel": 53.483870967741936,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "agent_id",
+      "label": "Agent",
+      "property": "id#RANGE#agent_id"
+    },
+    {
+      "name": "aircraft_tail",
+      "label": "Aircraft",
+      "property": "tail#RANGE#aircraft_tail"
+    },
+    {
+      "name": "airport_code",
+      "label": "Airport",
+      "property": "code#RANGE#airport_code"
+    },
+    {
+      "name": "airport_loc",
+      "label": "Airport",
+      "property": "loc#POINT#airport_loc"
+    },
+    {
+      "name": "crew_id",
+      "label": "Crew",
+      "property": "id#RANGE#crew_id"
+    },
+    {
+      "name": "decision_id",
+      "label": "Decision",
+      "property": "id#RANGE#decision_id"
+    },
+    {
+      "name": "fact_id",
+      "label": "Fact",
+      "property": "id#RANGE#fact_id"
+    },
+    {
+      "name": "fact_seq",
+      "label": "Fact",
+      "property": "seq"
+    },
+    {
+      "name": "flight_id",
+      "label": "Flight",
+      "property": "id#RANGE#flight_id"
+    },
+    {
+      "name": "passenger_id",
+      "label": "Passenger",
+      "property": "id#RANGE#passenger_id"
+    }
+  ],
+  "constraints": [
+    {
+      "name": "agent_id",
+      "relationship": false,
+      "label": "Agent",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "aircraft_tail",
+      "relationship": false,
+      "label": "Aircraft",
+      "properties": [
+        "tail"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "airport_code",
+      "relationship": false,
+      "label": "Airport",
+      "properties": [
+        "code"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "crew_id",
+      "relationship": false,
+      "label": "Crew",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "decision_id",
+      "relationship": false,
+      "label": "Decision",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "fact_id",
+      "relationship": false,
+      "label": "Fact",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "flight_id",
+      "relationship": false,
+      "label": "Flight",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    },
+    {
+      "name": "passenger_id",
+      "relationship": false,
+      "label": "Passenger",
+      "properties": [
+        "id"
+      ],
+      "kind": "unique",
+      "property_type": null
+    }
+  ],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "agent_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Agent"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "aircraft_tail": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Aircraft"
+        ],
+        "properties": [
+          "tail"
+        ],
+        "with_properties": []
+      },
+      "airport_code": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Airport"
+        ],
+        "properties": [
+          "code"
+        ],
+        "with_properties": []
+      },
+      "airport_loc": {
+        "kind": "Point",
+        "relationship": false,
+        "labels": [
+          "Airport"
+        ],
+        "properties": [
+          "loc"
+        ],
+        "with_properties": []
+      },
+      "crew_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Crew"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "decision_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Decision"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "fact_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Fact"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "fact_seq": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Fact"
+        ],
+        "properties": [
+          "seq"
+        ],
+        "with_properties": []
+      },
+      "flight_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Flight"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "passenger_id": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Passenger"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "agent_id": {},
+      "aircraft_tail": {},
+      "airport_code": {},
+      "airport_loc": {
+        "indexConfig": {
+          "t": "map",
+          "v": {
+            "spatial.cartesian-3d.max": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                }
+              ]
+            },
+            "spatial.cartesian-3d.min": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                }
+              ]
+            },
+            "spatial.cartesian.max": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                }
+              ]
+            },
+            "spatial.cartesian.min": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                },
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                }
+              ]
+            },
+            "spatial.wgs-84-3d.max": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": 180.0
+                },
+                {
+                  "t": "float",
+                  "v": 90.0
+                },
+                {
+                  "t": "float",
+                  "v": 1000000.0
+                }
+              ]
+            },
+            "spatial.wgs-84-3d.min": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": -180.0
+                },
+                {
+                  "t": "float",
+                  "v": -90.0
+                },
+                {
+                  "t": "float",
+                  "v": -1000000.0
+                }
+              ]
+            },
+            "spatial.wgs-84.max": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": 180.0
+                },
+                {
+                  "t": "float",
+                  "v": 90.0
+                }
+              ]
+            },
+            "spatial.wgs-84.min": {
+              "t": "list",
+              "v": [
+                {
+                  "t": "float",
+                  "v": -180.0
+                },
+                {
+                  "t": "float",
+                  "v": -90.0
+                }
+              ]
+            }
+          }
+        }
+      },
+      "crew_id": {},
+      "decision_id": {},
+      "fact_id": {},
+      "fact_seq": {},
+      "flight_id": {},
+      "passenger_id": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}

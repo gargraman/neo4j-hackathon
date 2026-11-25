@@ -1,0 +1,10 @@
+CREATE POINT INDEX `airport_loc` FOR (n:`Airport`) ON (n.`loc`) OPTIONS {indexConfig: {`spatial.cartesian-3d.max`: [1000000.0, 1000000.0, 1000000.0],`spatial.cartesian-3d.min`: [-1000000.0, -1000000.0, -1000000.0],`spatial.cartesian.max`: [1000000.0, 1000000.0],`spatial.cartesian.min`: [-1000000.0, -1000000.0],`spatial.wgs-84-3d.max`: [180.0, 90.0, 1000000.0],`spatial.wgs-84-3d.min`: [-180.0, -90.0, -1000000.0],`spatial.wgs-84.max`: [180.0, 90.0],`spatial.wgs-84.min`: [-180.0, -90.0]}};
+CREATE RANGE INDEX `fact_seq` FOR (n:`Fact`) ON (n.`seq`);
+CREATE CONSTRAINT `agent_id` FOR (n:`Agent`) REQUIRE (n.`id`) IS UNIQUE;
+CREATE CONSTRAINT `aircraft_tail` FOR (n:`Aircraft`) REQUIRE (n.`tail`) IS UNIQUE;
+CREATE CONSTRAINT `airport_code` FOR (n:`Airport`) REQUIRE (n.`code`) IS UNIQUE;
+CREATE CONSTRAINT `crew_id` FOR (n:`Crew`) REQUIRE (n.`id`) IS UNIQUE;
+CREATE CONSTRAINT `decision_id` FOR (n:`Decision`) REQUIRE (n.`id`) IS UNIQUE;
+CREATE CONSTRAINT `fact_id` FOR (n:`Fact`) REQUIRE (n.`id`) IS UNIQUE;
+CREATE CONSTRAINT `flight_id` FOR (n:`Flight`) REQUIRE (n.`id`) IS UNIQUE;
+CREATE CONSTRAINT `passenger_id` FOR (n:`Passenger`) REQUIRE (n.`id`) IS UNIQUE;

@@ -1,0 +1,175 @@
+# Ops Room
+
+Three AI agents handle an airline delay together. They never message each other. They coordinate only through one shared, versioned graph in **Relate**. When an agent tries to act on a flight that changed after it last read it, the store rejects the write.
+
+> Status: backend and agents are built and rehearsed live. Still to come: the UI, Docker Compose, and observability. See [Status](#status).
+
+## Use case
+
+Airline disruption control. One delay sets off a chain:
+
+1. The operator delays flight **F12** by 90 minutes (fact `K1`).
+2. The **aircraft** agent follows the aircraft's rotation. The next two legs, F34 and F56, are late too (`K2`, `K3`).
+3. The **crew** agent sees that crew C7 would go 60 minutes over its 700-minute duty limit on F56. It cancels F56 (`D1`).
+4. The **passenger** agent read the flights *before* that cancellation. It tries to rebook Sam onto F56. **The store rejects the write**: Sam's rebook was based on a read at `seq 3`, but F56 is now at `ctx_seq 5`. The agent re-reads, finds no flight left for Sam, and asks the operator for help.
+5. It rebooks Priya onto F34 to SFO, 17 km from her original destination, Oakland. Asking **Why?** on that decision traces it back through the graph to `K1` (operator) and `K2` (aircraft).
+
+In **baseline** mode the same agents run on the same feed with the same timing, but the version guard is off. There, Sam gets rebooked onto the cancelled flight. That is the failure the shared context prevents.
+
+## How it uses Relate
+
+- **Mode:** directory.
+- **Why this mode:** the store is served by one long-running `relate serve` process (one writer per store), and all agent reads and writes go through it. A directory store can also be followed live by read-only readers. You can make a single-file copy for inspection with `relate clone <dir> <file>.rl`.
+- **What the graph models:** both the world and the agents' shared memory, in one graph.
+  - **World:** `Airport` (with a point location), `Flight`, `Aircraft`, `Crew`, `Passenger`, linked by `FROM`/`TO`, `OPERATES`, `NEXT_LEG` (rotations are derived, not typed in), `ASSIGNED_TO`, `BOOKED_ON` and `ORIGINALLY_BOOKED_ON`.
+  - **Shared context:** `Agent`, plus `Fact` and `Decision` nodes. They are linked as `(Agent)-[:POSTED]->(Fact)-[:ABOUT]->(Flight)` and `(Agent)-[:MADE]->(Decision)-[:BASED_ON]->(Fact)`. That is why "Why?" is a single graph traversal.
+  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code.
+- **What Relate does in the logic:** variable-length rotation paths (`cascade`), duty arithmetic on temporals (`crews_over_limit`), "nearby airport" search with `point.distance` on a point index (`alternatives`), and provenance traversal (`why`).
+
+```
+  operator ─┐
+            ▼
+  ┌──────────┐  ┌──────────┐  ┌───────────┐
+  │ aircraft │  │   crew   │  │ passenger │   3 agents, no direct messages
+  └────┬─────┘  └────┬─────┘  └─────┬─────┘
+       └─────── HTTP tools ─────────┘
+                     ▼
+            ┌─────────────────┐
+            │ context service │  5 tools, one lock, stale-write guard
+            └────────┬────────┘
+                     ▼ HTTP Query API v2
+            ┌─────────────────┐
+            │  relate serve   │  directory store
+            └─────────────────┘
+```
+
+**Agents** use the OpenAI Responses API with strict function tools. They see only the five tools:
+
+- reads: `changes_since`, `get_context`, `run_query`
+- writes: `post_fact`, `record_decision`
+
+`run_query` only runs named queries: `cascade`, `crews_over_limit`, `crew_deadline`, `missed_connections`, `alternatives`, `why`, `decision_lag`. The agents never write Cypher.
+
+## Setup and run
+
+The stack runs natively on macOS arm64; that's the only platform tested so far. Docker Compose is planned.
+
+Requirements: Python 3.12, [uv](https://docs.astral.sh/uv/), an OpenAI API key.
+
+```bash
+# 1. Relate binary: download the release asset for your platform from
+#    https://github.com/relatedb/relate/releases (v1.2.0) to bin/relate
+chmod +x bin/relate && bin/relate --version     # Relate v1.2.0
+
+# 2. Python deps
+uv sync
+
+# 3. Config: copy .env.example to .env and fill in:
+#    RELATE_PW (any value), LLM_API_KEY, LLM_MODEL
+#    LLM_MODEL must be an OpenAI model with function calling; rehearsed with gpt-5-mini
+cp .env.example .env
+
+# 4. Start relate + context service + 3 agents (Ctrl-C stops everything)
+scripts/dev_up.sh                # or: scripts/dev_up.sh --no-agents
+
+# 5. In a second terminal, watch the shared context live
+uv run python scripts/watch_events.py
+
+# 6. Trigger the incident (the operator's delay)
+curl -s 127.0.0.1:8000/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-type: application/json' \
+  -d '{"kind":"delay","flight_id":"F12","text":"F12 delayed 90 min, technical","delay_minutes":90,"passenger_id":null}'
+```
+
+Switch modes with `curl -X POST 127.0.0.1:8000/admin/mode -d '{"mode":"baseline"}' -H 'content-type: application/json'`. Reset the store with `curl -X POST 127.0.0.1:8000/admin/reset`. A reset increments the store's `epoch`, so writes still in flight from before the reset are rejected.
+
+**Tests** don't need an API key. They start a real `relate serve` on a temporary copy of the store:
+
+```bash
+uv run pytest       # 20 tests: the full incident replay, baseline, negative paths, the agent tool loop with a mocked model
+```
+
+**Rehearse** (stack running):
+
+```bash
+uv run python scripts/rehearse.py --mode shared   --runs 10
+uv run python scripts/rehearse.py --mode baseline --runs 10
+```
+
+## Where the data lives
+
+| Path | What | In git |
+| --- | --- | --- |
+| `data/opsroom/` | The seeded store before any incident: 23 nodes, 31 relationships. The demo starts here. | yes |
+| `data/work/opsroom/` | The working copy that `dev_up.sh` serves. It's recreated from `data/opsroom/` on every start, so the committed store never changes. | no |
+| `seed/seed.py` | Rebuilds `data/opsroom/` from scratch (embedded mode). Run it with no server running. | yes |
+
+All people, flights and crews are synthetic. Airport coordinates are approximate public locations.
+
+---
+
+## Honest staging (read this before judging the drift scene)
+
+The timing is fixed so the scene is the same on every run. **The rejection itself is never faked**: the stale-write guard runs inside the store's write query.
+
+| Knob | Default | What it does |
+| --- | --- | --- |
+| `DEMO_STAGGER_SECONDS` | 10 | The passenger agent waits this long, once per turn, before its first rebooking. During that gap the crew agent cancels F56. Set it to 0 and the race becomes natural, so the scene may not appear. |
+| `CREW_DECIDE_DELAY_SECONDS` | 0 | An optional delay before the crew agent's cancellation. Not used. |
+| Passenger end-of-turn check | on | When the passenger model stops, the harness runs `missed_connections` once. If passengers are still unhandled, it sends the model one follow-up message naming them. In shared mode the prompt alone was enough, and the check never fired in the final rehearsals. In baseline it fires once per run, because Sam ends up booked on a cancelled flight. |
+| Passenger trigger | — | The passenger agent wakes on the aircraft agent's delay facts and on cancellations, not on the operator's first fact. That keeps the story in order: cascade first, then passengers. |
+
+Guards the service enforces no matter what the model sends:
+
+- `base_seq` is clamped to the agent's last real read, so a model can't skip the check by sending a large number.
+- Every id is validated before any write. A bad id is a 4xx with a hint, never a partial write.
+- A rebooking must depart from the passenger's connection airport.
+- Writes from before a reset are rejected via the epoch.
+
+## Rehearsal results
+
+These are live runs with `gpt-5-mini`, from Nov 25, 2026. A run where no agent acted after the first fact counts as **void** and is left out. Every void run was the laptop sleeping, not the system.
+
+| Mode | Valid runs | Result |
+| --- | --- | --- |
+| shared (guard on) | 7 (3 void) | **7/7 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Priya rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
+| baseline (guard off) | 10 | **10/10** runs with exactly one conflicting action (Sam rebooked onto the cancelled F56) |
+
+A *conflicting action* is a decision whose target flight was already cancelled or full when it was written. The service counts these in both modes (`/admin/stats`, `/metrics`).
+
+## Configuration
+
+| Variable | Used by | Default |
+| --- | --- | --- |
+| `RELATE_PW` | relate, context service | — (required) |
+| `RELATE_URL` | context service | `http://127.0.0.1:7474` |
+| `CONTEXT_URL` | agents | `http://127.0.0.1:8000` |
+| `LLM_API_KEY`, `LLM_MODEL` | agents | — (required) |
+| `LLM_TEMPERATURE` | agents | unset (some models reject it) |
+| `LLM_TIMEOUT_SECONDS` | agents | 60 |
+| `POLL_SECONDS` / `SETTLE_SECONDS` | agents | 2 / 3 |
+| `DEMO_STAGGER_SECONDS`, `CREW_DECIDE_DELAY_SECONDS` | agents | 10 / 0 |
+
+`dev_up.sh` sets `DO_NOT_TRACK=1`, which turns off the Relate CLI's anonymous telemetry.
+
+## Project layout
+
+```
+seed/seed.py               build the pristine store
+context_service/           FastAPI: 5 tools, guard, epoch, SSE /events, /metrics, /admin
+  queries.py               every Cypher statement (reads, validation, guarded writes)
+  tools_schema.py          the 5 strict tool definitions, shared with the agents
+agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts)
+scripts/                   dev_up.sh, watch_events.py, rehearse.py
+tests/                     replay + negative paths against a real relate serve; mocked-model loop
+ops-room-design-document.md  the full design, with revision notes for where the build differs
+```
+
+## Status
+
+| Done | Next |
+| --- | --- |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, 20 tests | UI (one screen, four panels), Docker Compose, single-file `after-incident.rl` example, demo video |
+
+## License
+
+[MIT](LICENSE). Relate itself is licensed separately under Apache 2.0.
