@@ -4,6 +4,10 @@ Three AI agents handle an airline delay together. They never message each other.
 
 > Status: backend, agents, live console and Docker Compose are built and rehearsed. See [Status](#status).
 
+![The Ops Room console after a clean shared-mode run: the five story beats, a swimlane per agent with Sam's rejected stale write, the flight board with each flight's version, and the Why? trace for Priya's rebooking](docs/img/console.png)
+
+*The live console after a real shared-mode run (`gpt-5-mini`). Sam's rebooking onto F56 is rejected as stale (bottom right), and Why? on Priya's rebooking traces back to facts from the operator and the aircraft agent (left).*
+
 ## Use case
 
 Airline disruption control. One delay sets off a chain:
