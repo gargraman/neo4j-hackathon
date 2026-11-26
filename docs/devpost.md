@@ -98,6 +98,6 @@ Ask **Why?** on Priya's rebooking and one graph traversal walks from the decisio
 
 **AI used to build it:** this project was built with significant help from Claude Code (Anthropic). The AI assistant drafted the design document, wrote most of the code, tests, console UI, Docker setup and documentation, and helped draft this text. The architecture decisions, the scenario and the review of every change were mine.
 
-**Data:** all people, flights and crews are synthetic. Airport coordinates are approximate public locations. TODO: check this line against the seed's actual source before submitting.
+**Data:** all people, flights and crews are synthetic. The five airports (ORD, DEN, SFO, OAK, SEA) use their real public coordinates.
 
 **Timeline:** the project was started during the contest period (after Nov 11, 2026). No earlier code was reused.
