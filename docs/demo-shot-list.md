@@ -8,7 +8,7 @@ Target: about 1:45. Two recorded takes (shared, then baseline), cut together. Vo
 |---|---|
 | Laptop on power, lid open, `caffeinate -dims` running | Mac sleep caused every void rehearsal run |
 | `docker compose up --build` already done, console open at `http://127.0.0.1:8000/` | No build or startup on camera |
-| Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page. Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height. A 1440×1100 page shows K1 through K7 without scrolling; at 900 px tall the first cards scroll off |
+| Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page (checked: K1 to K7 fit with about 115 px to spare). Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height. A 1440×1100 page shows K1 through K7 without scrolling; at 900 px tall the first cards scroll off |
 | One warm-up run, then **Reset** | The first model calls after startup are slower |
 | Screen recorder: 1080p, 30 fps, cursor highlight on | The hover on the red card is part of the story |
 | Do not touch the mode toggle mid-run | It is locked while a run is going anyway; the toggle applies to the next run |
