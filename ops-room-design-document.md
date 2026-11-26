@@ -6,7 +6,7 @@ Nov 24, 2026 · @Raman Garg
 
 Ops Room is a hackathon proof of concept in which three independent AI agents handle an airline delay by coordinating only through one shared graph stored in Relate. The agents never message each other. Each one reads the shared context, acts, and writes its findings back.
 
-The claim the demo proves: agents that share one versioned context do not act on stale information, and agents with private memory do. The proof is a single scene where an agent's write is rejected because the flight it read has since changed.
+The claim the demo proves: agents that share one versioned context do not act on stale information, and the same agents without the version guard do. The proof is a single scene where an agent's write is rejected because the flight it read has since changed.
 
 | Item | Value |
 | --- | --- |
@@ -20,9 +20,9 @@ The claim the demo proves: agents that share one versioned context do not act on
 | Deployment | Docker Compose on one laptop |
 | Maturity target | Demo quality, not production |
 
-### Revision notes (Nov 25, from the build)
+### Revision notes (Nov 25–26, from the build)
 
-The build follows this document except where listed here. The figures in the body are already updated.
+The build follows this document except where listed here. The body is updated to match.
 
 | Change | Was | Now | Why |
 | --- | --- | --- | --- |
@@ -35,6 +35,10 @@ The build follows this document except where listed here. The figures in the bod
 | UI (13.3, 13.7) | Separate `ui` nginx service on port 3000 | One static page served by the context service at `/` on 8000 | One fewer service, no CORS, and 3000 is a commonly taken port |
 | Compose images (13.2, 13.6) | One Dockerfile per directory, `bookworm-slim`, `latest` release | `docker/relate.Dockerfile` (pinned v1.2.0, SHA-256 checked, `trixie-slim`) and one `docker/app.Dockerfile` for the service and agents | The Linux binary needs glibc 2.39, and bookworm has 2.36. Pinning plus the checksum close `K4r`. Tested on macOS arm64, which closes `V2`/`V3` for arm64. The amd64 binary needs x86-64-v3 (AVX2); it was tested under emulation only. |
 | Compose store | Bind-mounted `./data` (mutated by runs) | The seeded store is baked into the image, and each start serves a fresh copy | Every demo starts at the same point, and the committed store never changes |
+| `base_seq` clamp (A8) | Trusted as sent | The service clamps `base_seq` to the highest `seq` the agent actually read | A model could claim a `base_seq` it never read and walk past the guard |
+| Epoch (A9) | (none) | Every reset increments a store-wide `epoch`; writes from an older epoch are rejected with `epoch_changed` | `seq` restarts at 0 on reset, so a write still in flight from the last run could pass the guard |
+| `passenger` trigger (8.1) | Any `delay` fact | `delay` facts from `aircraft`, and `cancel_flight` decisions | Waking on the operator's `K1` made the passenger act before the cascade, so the drift scene's order varied |
+| Settle window (8.2) | Act on the first relevant change | Wait `SETTLE_SECONDS` (default 3) and keep waiting while more relevant changes arrive | Lets a burst such as `K2` and `K3` land as one turn |
 
 ### How to read this document
 
@@ -137,14 +141,15 @@ Each term below has exactly one meaning in this document.
 | Decision | A node recording an action an agent took, for example "cancel F56", linked to the facts it rests on. |
 | Sequence number (`seq`) | A store-wide counter. Every fact and decision gets the next value. |
 | Context version (`ctx_seq`) | A property on each flight holding the `seq` of the last fact or decision that touched it. |
-| Base sequence (`base_seq`) | The highest `seq` an agent had read when it formed a decision. Sent with every write. |
+| Base sequence (`base_seq`) | The highest `seq` an agent had read when it formed a decision. Sent with every write; the service clamps it to the agent's real last read (`A8`). |
 | Stale write | A write whose `base_seq` is lower than the target flight's `ctx_seq`. The flight changed after the agent read it. |
 | Context drift | Agents acting on different versions of the truth. Stale-write rejection is how we stop it. |
 | Rotation | The ordered list of flights one aircraft operates in a day, linked by `NEXT_LEG`. |
 | Cascade | The downstream flights affected when an earlier flight in a rotation is delayed. |
 | Duty limit | The maximum minutes a crew may be on duty, from duty start to the arrival of their last flight. |
 | Minimum connection time (`mct`) | Minutes a passenger needs between arriving and departing at a hub. Fixed at 30 in the demo. |
-| Baseline mode | A run where each agent keeps private memory and writes are not version-checked. Used for the before/after comparison. |
+| Baseline mode | A run with the same agents, feed and timing, but writes are not version-checked. Used for the before/after comparison. |
+| Epoch | A counter that increments on every reset. Writes carry the epoch their turn started in; a write from an older epoch is rejected. |
 | Blackboard pattern | A multi-agent design where agents communicate only by reading and writing a shared store. Ops Room uses it. |
 
 ## 4. Scenario and demo script
@@ -181,7 +186,7 @@ The seed also holds two items that make the stale write arise naturally. `[teste
 | 4 | `crew` agent | Cancels `F56` | Decision `D1`, `seq` 5 |
 | 5 | `passenger` agent | Finds missed connections | Priya misses `F90` at DEN; Sam misses `F60` at SFO |
 | 6 | `passenger` agent | Rebooks Sam onto `F56`, from a read at `seq` 3 | Rejected: `F56` is at `ctx_seq` 5. Nothing is written. |
-| 7 | `passenger` agent | Re-reads and searches again for Sam | No same-day flight left; the agent posts a `note` fact for the operator `[design]` |
+| 7 | `passenger` agent | Re-reads and searches again for Sam | No same-day flight left; the agent posts a `note` fact for the operator |
 | 8 | `passenger` agent | Rebooks Priya, searching within 50 km of OAK | `F34` and `F78` into SFO, 17 km away; decision `D3` on `F34`, `seq` 6 |
 | 9 | Presenter | Clicks "Why?" on Priya's rebooking | `passenger` decided, based on `K1` from `operator` and `K2` from `aircraft` |
 
@@ -477,7 +482,9 @@ An earlier draft listed `claim_task` and `complete_task`. They are dropped: each
 | `A4` | A decision's effect is applied in the same statement that records it: `cancel_flight` sets `status`, `rebook_passenger` moves the booking and lowers `seats_free`. |
 | `A5` | Errors are JSON with `code`, `retryable` and a `hint` that says what to do next, so the model can recover without help. |
 | `A6` | Writes are serialised through one lock inside the service. Relate reports write conflicts as retryable errors; one lock avoids them. Behaviour under concurrent writers is `[unverified]`. |
-| `A7` | In baseline mode, `A2` is switched off and `changes_since` returns only the caller's own writes. |
+| `A7` | In baseline mode, `A2` (and the cancelled/full check on rebookings) is switched off. Everything else is the same as shared mode. |
+| `A8` | The service records the highest `seq` each agent has read and clamps a sent `base_seq` to it, so an agent cannot claim a read it never made. |
+| `A9` | Agents send the epoch their turn started in as an `X-Epoch` header on writes. If it does not match the current epoch, the write is rejected with `epoch_changed` and nothing is written. The header is optional, so manual `curl` writes still work. |
 
 ### 7.5 Other endpoints
 
@@ -514,7 +521,7 @@ Each agent is one small Python process that runs the same loop with a different 
 | --- | --- | --- | --- |
 | `aircraft` | `delay` facts | `cascade` | One `delay` fact per downstream flight in the rotation |
 | `crew` | `delay` facts | `crews_over_limit`, `crew_deadline` | `crew_timeout` facts; `cancel_flight` decisions |
-| `passenger` | `delay` facts, `cancel_flight` decisions | `missed_connections`, `alternatives` | `missed_connection` facts; `rebook_passenger` decisions; a short message to the passenger |
+| `passenger` | `delay` facts from `aircraft`, `cancel_flight` decisions | `missed_connections`, `alternatives` | `missed_connection` facts; `rebook_passenger` decisions; a short message to the passenger |
 
 A `post_fact` call with `kind: delay` and `delay_minutes` also shifts that flight's `est_dep` and `est_arr` and sets `status` to `delayed`, in the same statement. This extends rule `A4`.
 
@@ -527,6 +534,8 @@ while True:
     res = tools.changes_since(since_seq=last_seq)
     relevant = [c for c in res["changes"] if role.cares_about(c)]
     if relevant:
+        # Settle window: wait SETTLE_SECONDS (default 3), and keep waiting while more relevant changes arrive.
+        relevant += wait_for_settle(res)
         with langfuse_trace(session_id=incident_id, tags=[ROLE], metadata={"base_seq": res["latest_seq"]}):
             # The model may call only the five tools. It keeps calling until it has nothing left to do.
             run_model_with_tools(
@@ -548,7 +557,7 @@ while True:
 | Write the `text` of facts, the `action` of decisions, and the passenger message | Talk to another agent |
 | Recover from `stale_write` by following the error's `hint` | Remember anything between loop turns except `last_seq` |
 
-The last row matters. An agent keeps no private picture of the world in shared mode. It re-reads the shared context each turn.
+The last row matters. An agent keeps no private picture of the world, in either mode. It re-reads the shared context each turn.
 
 ### 8.4 Handling a stale write
 
@@ -563,10 +572,13 @@ Baseline mode exists only to produce the before/after comparison (`G3`).
 
 | Behaviour | Shared mode | Baseline mode |
 | --- | --- | --- |
-| What `changes_since` returns | Every agent's writes | Only the caller's own writes, plus `operator` facts |
+| What `changes_since` returns | Every agent's writes | Same |
+| Agents, timing, stagger | As configured | Same |
 | Version check on `record_decision` | On | Off |
-| Agent memory | None between turns | A private list of what it has seen |
+| Cancelled/full check on rebookings | On | Off |
 | Expected result on the seed | 0 conflicting actions | At least 1: Sam is rebooked onto cancelled `F56` |
+
+Only the guard differs, so the comparison is a clean A/B: any conflict in baseline is one the guard would have stopped.
 
 A conflicting action is a decision whose target flight was cancelled, or whose seat was already taken, at the moment the decision was written. The context service counts these in both modes.
 
