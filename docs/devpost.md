@@ -1,6 +1,6 @@
 # Devpost submission text
 
-Paste each section into the matching Devpost field. Fill in the `TODO` items before you submit.
+Paste each section into the matching Devpost field. 
 
 ---
 
@@ -14,7 +14,7 @@ Three AI agents handle an airline delay through one versioned Relate graph and n
 
 ## Links ("Try it out")
 
-- Repository: https://github.com/gargraman/air-ops-room
+- Repository: https://github.com/gargraman/neo4j-hackathon
 - Demo video: TODO (YouTube or Vimeo, public or unlisted, 1 to 2 minutes, viewable without login)
 
 ## Built with (tags)
