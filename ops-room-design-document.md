@@ -192,6 +192,8 @@ The seed also holds two items that make the stale write arise naturally. `[teste
 
 `D2` is the id of the rejected attempt in step 6, so it never appears in the store.
 
+In live runs the decision ids can come out in a different order. Decision ids are taken in the order the writes arrive, and a rejected write still uses one up. When the model rebooks Priya before it tries Sam, Priya's rebooking is `D2` and the rejected attempt on `F56` is `D3`. That is what the README screenshot shows. The story is the same either way: `D1` cancels `F56`, the rebooking onto `F56` is rejected as stale, and Priya's rebooking cites `K1` and `K2`.
+
 "Tested" here means a script issued these Cypher statements in this order against Relate 1.2.0. As of Nov 25 the same order is replayed through the context service by `tests/test_replay.py`, and live LLM runs follow it (see the README for rehearsal numbers).
 
 ### 4.3 Two-minute video script
