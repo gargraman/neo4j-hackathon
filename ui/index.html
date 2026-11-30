@@ -6,35 +6,46 @@
 <title>Ops Room</title>
 <!--
   Ops Room console. Static files, no build, no CDN: the context service serves this page at GET /
-  and the rest of ui/ at /ui/. state.js is the pure reducer, app.js is the DOM and the live layer.
+  and the rest of ui/ at /ui/. state.js is the pure reducer, copy.js the Story view's words, app.js the DOM and the live layer.
   Data: SSE /events?replay=1 (the shared context, in write order) and /flights (the board, on load and reconnect).
   Actions: /admin/mode, /admin/reset, /tools/post_fact (as the operator), /tools/run_query why.
+  Views: Story (default) and Technical (#view=technical). Elements marked data-tech show only in Technical,
+  data-story only in Story.
 -->
+<link rel="preload" href="/ui/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/ui/styles.css">
 </head>
-<body>
+<body data-view="story">
 <header>
   <div class="brand">
     <h1>Ops Room</h1>
     <span class="tag">Three agents, one shared graph, no messages</span>
   </div>
-  <span class="conn" id="conn" data-state="connecting" title="Event stream from the context service"><span class="dot"></span><span id="connText">Connecting</span></span>
-  <div class="seg" role="group" aria-label="Mode">
-    <button type="button" id="modeShared" aria-pressed="true" title="Version guard on: stale writes are rejected">Shared context</button>
-    <button type="button" id="modeBaseline" aria-pressed="false" title="Version guard off: same agents, same timing">Baseline</button>
+  <span class="conn" id="conn" data-state="connecting" title="Live updates from the shared graph"><span class="dot"></span><span id="connText">Connecting</span></span>
+  <span class="seg-label" data-story aria-hidden="true">Relate's check</span>
+  <div class="seg" role="group" aria-label="Relate's check">
+    <button type="button" id="modeShared" aria-pressed="true" title="Relate refuses any change based on old information">
+      <span data-story>On</span><span data-tech>Shared context</span></button>
+    <button type="button" id="modeBaseline" aria-pressed="false" title="Same agents, same timing, but changes based on old information go through">
+      <span data-story>Off</span><span data-tech>Baseline</span></button>
   </div>
-  <button type="button" class="btn" id="resetBtn" title="Wipe the shared context and start a new run">Reset</button>
-  <button type="button" class="btn primary" id="runBtn" title="Reset, then the operator delays F12 by 90 minutes">Run scenario</button>
-  <button type="button" class="btn ghost" id="themeBtn" aria-label="Toggle light or dark theme">Light</button>
+  <button type="button" class="btn" id="resetBtn" title="Wipe the shared graph and put the board back to the morning schedule"><span class="ico ico-reset" aria-hidden="true"></span>Start over</button>
+  <button type="button" class="btn primary" id="runBtn" title="Start over, then the operator reports F12 is 90 min late"><span class="ico ico-play" aria-hidden="true"></span><span id="runText">Run it live</span></button>
+  <button type="button" class="btn ghost" id="themeBtn" aria-label="Switch between light and dark theme">Light</button>
 </header>
 <div class="banner" id="banner" role="alert"></div>
 
-<nav class="story" aria-label="Scenario progress">
-  <div class="beat" id="b1"><div class="n">01</div><div class="t">Delay</div><div class="d">Operator delays F12 by 90 min</div></div>
-  <div class="beat" id="b2"><div class="n">02</div><div class="t">Cascade</div><div class="d">Aircraft agent delays the next legs</div></div>
-  <div class="beat" id="b3"><div class="n">03</div><div class="t">Crew limit</div><div class="d">Crew agent cancels the leg it can't fly</div></div>
-  <div class="beat" id="b4"><div class="n">04</div><div class="t" id="b4t">Stale write blocked</div><div class="d" id="b4d">A rebook based on an old read is rejected</div></div>
-  <div class="beat" id="b5"><div class="n">05</div><div class="t">Rebooked</div><div class="d">Priya moves to a flight that still works</div></div>
+<div class="narrator" aria-live="polite">
+  <span class="now">Now:</span>
+  <p id="narration">Nothing has happened yet.</p>
+</div>
+
+<nav class="story" aria-label="Story so far">
+  <div class="beat" id="b1"><div class="n">01</div><div class="t"><span data-story>The delay</span><span data-tech>Delay</span></div><div class="d"></div></div>
+  <div class="beat" id="b2"><div class="n">02</div><div class="t"><span data-story>Knock-on delays</span><span data-tech>Cascade</span></div><div class="d"></div></div>
+  <div class="beat" id="b3"><div class="n">03</div><div class="t"><span data-story>Crew hours</span><span data-tech>Crew limit</span></div><div class="d"></div></div>
+  <div class="beat" id="b4"><div class="n">04</div><div class="t" id="b4t"></div><div class="d"></div></div>
+  <div class="beat" id="b5"><div class="n">05</div><div class="t"><span data-story><span class="term-slot" data-term="rebook">Rebooked</span></span><span data-tech>Rebooked</span></div><div class="d"></div></div>
 </nav>
 
 <main>
@@ -42,18 +53,24 @@
     <section class="block" aria-labelledby="hStats">
       <h2 id="hStats">This run <span class="aside mono muted" id="epoch"></span></h2>
       <div class="stats">
-        <div class="stat"><div class="v" id="sSeq">0</div><div class="k">Store seq</div></div>
-        <div class="stat"><div class="v" id="sAcc">0</div><div class="k">Accepted</div></div>
-        <div class="stat" id="sRejBox"><div class="v" id="sRej">0</div><div class="k">Stale blocked</div></div>
-        <div class="stat" id="sConBox"><div class="v" id="sCon">0</div><div class="k" title="Decisions whose target flight was already cancelled or full">Conflicts</div></div>
+        <div class="stat"><div class="v" id="sSeq">0</div><div class="k"><span data-story><span class="term-slot" data-term="version">Version</span></span><span data-tech>Store seq</span></div></div>
+        <div class="stat"><div class="v" id="sAcc">0</div><div class="k"><span data-story>Changes saved</span><span data-tech>Accepted</span></div></div>
+        <div class="stat" id="sRejBox"><div class="v" id="sRej">0</div><div class="k"><span data-story>Blocked as out of date</span><span data-tech>Stale blocked</span></div></div>
+        <div class="stat" id="sConBox"><div class="v" id="sCon">0</div><div class="k" title="Changes saved onto a flight that was already cancelled or full"><span data-story>Clashes</span><span data-tech>Conflicts</span></div></div>
       </div>
       <p class="modeline" id="modeline"></p>
     </section>
 
     <section class="block" aria-labelledby="hFlights">
-      <h2 id="hFlights">Flights <span class="aside muted">times UTC</span></h2>
+      <h2 id="hFlights">Flights <span class="aside muted"><span data-story>Times in universal time (UTC)</span><span data-tech>times UTC</span></span></h2>
       <table>
-        <thead><tr><th>Flight</th><th>Route</th><th class="num">Dep</th><th class="num">Delay</th><th class="num">Seats</th><th>Status</th><th class="num" title="ctx_seq: the store seq of the last write that changed this flight">ver</th></tr></thead>
+        <thead><tr>
+          <th>Flight</th><th>Route</th><th class="num">Leaves</th>
+          <th><span data-story>Status</span><span data-tech>Delay</span></th>
+          <th class="num">Seats</th>
+          <th data-tech>Status</th>
+          <th class="num" data-tech title="ctx_seq: the store seq of the last write that changed this flight">ver</th>
+        </tr></thead>
         <tbody id="flights">
           <tr><td colspan="7"><div class="skel"></div><div class="skel"></div><div class="skel"></div></td></tr>
         </tbody>
@@ -62,30 +79,31 @@
 
     <section class="block" aria-labelledby="hWhy" aria-live="polite">
       <h2 id="hWhy">Why?</h2>
-      <div id="why"><p class="why-empty">Pick <b>Why?</b> on any decision to trace it back through the graph to the facts and the agents that reported them.</p></div>
+      <div id="why"></div>
     </section>
   </aside>
 
-  <section class="tl" aria-label="Shared context timeline">
-    <div class="tl-head">
-      <div class="g"><span class="working" id="working" hidden><span class="dot"></span></span></div>
-      <div>Operator<small>Human trigger</small></div>
-      <div>Aircraft<small>Follows rotations</small></div>
-      <div>Crew<small>Duty limits</small></div>
-      <div>Passenger<small>Connections</small></div>
+  <section class="tl" aria-label="Everything the agents wrote to the shared graph">
+    <div class="tl-head" id="tlHead">
+      <div class="g"><span class="working" id="working" hidden title="Agents are working"><span class="dot"></span></span></div>
     </div>
     <div class="tl-body" id="tlBody">
       <div class="rows" id="rows"></div>
       <div class="empty" id="empty">
-        <div class="box">
-          <h3>The shared context is empty</h3>
-          <p>Every write any agent makes lands here, in store order. Agents never message each other; this is all they share.</p>
-          <ol>
+        <div class="intro">
+          <p class="lede">When software agents share information, the dangerous mistake is acting on news that changed a second ago.</p>
+          <p class="sub">Watch three agents handle a delayed flight without ever talking to each other.</p>
+          <div class="cta">
+            <!-- Watch it plays a recorded live run (Task 10). Hidden until that replay exists; when it shows, Run it live becomes the secondary button. -->
+            <button type="button" class="btn primary" id="watchBtn" hidden><span class="ico ico-play" aria-hidden="true"></span>Watch it</button>
+            <button type="button" class="btn primary" id="runBtn2"><span class="ico ico-play" aria-hidden="true"></span>Run it live</button>
+          </div>
+          <p class="fine" data-story>The operator, a person, reports one late flight. The three agents take it from there, in about a minute.</p>
+          <ol class="fine" data-tech>
             <li>Pick <b>Shared context</b> or <b>Baseline</b> above.</li>
-            <li>Press <b>Run scenario</b>. The operator delays F12 by 90 minutes, and the agents take it from there.</li>
+            <li>Press <b>Run it live</b>. The operator delays F12 by 90 minutes, and the agents take it from there.</li>
             <li>A run takes about a minute. Then pick <b>Why?</b> on Priya's rebooking.</li>
           </ol>
-          <button type="button" class="btn primary" id="runBtn2">Run scenario</button>
         </div>
       </div>
     </div>
