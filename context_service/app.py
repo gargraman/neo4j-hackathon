@@ -51,6 +51,7 @@ class Metrics:
         self.lag = Histogram("opsroom_context_lag_seq", "Seqs behind at write time", ["agent"],
                              buckets=(0, 1, 2, 3, 5, 8, 13), registry=r)
         self.tool_latency = Histogram("opsroom_tool_latency_seconds", "Tool latency", ["tool"], registry=r)
+        self.reads = Counter("opsroom_reads_total", "Reads by agents", ["agent", "tool", "query"], registry=r)
         self.relate_ms = Histogram("opsroom_relate_query_ms", "Relate elapsed_ms per statement", ["query"],
                                    buckets=(0.5, 1, 2, 5, 10, 25, 50, 100), registry=r)
 
@@ -70,7 +71,8 @@ class State:
 
     @staticmethod
     def _fresh_stats() -> dict:
-        return {"accepted": 0, "rejected_stale": 0, "rejected_other": 0, "conflicts": 0, "duplicates": 0}
+        return {"accepted": 0, "rejected_stale": 0, "rejected_other": 0, "conflicts": 0, "duplicates": 0,
+                "reads": 0, "queries": 0}
 
 
 def create_app(relate_url: str | None = None, relate_pw: str | None = None, relate_transport=None) -> FastAPI:
@@ -152,9 +154,22 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     async def emit(event: dict) -> None:
         event = {"epoch": st.epoch, "mode": st.mode, "ts": _now(), **event}
         st.history.append(event)
-        del st.history[:-500]
+        del st.history[:-2000]
         for q in list(st.subscribers):
             q.put_nowait(event)
+
+    async def emit_read(agent: str, tool: str, seq: int, query: str | None, body: dict, rows: int,
+                        source: str | None) -> None:
+        # Only reads the model chose are shown. Operator reads and the harness's own polling are not.
+        if source == "harness" or agent == "operator":
+            return
+        st.stats["reads"] += 1
+        if tool == "run_query":
+            st.stats["queries"] += 1
+        m.reads.labels(agent, tool, query or "").inc()
+        args = {k: v for k, v in body.items() if k != "name" and v is not None}
+        await emit({"type": "Read", "result": "read", "tool": tool, "by": agent, "read_at_seq": seq,
+                    "query": query, "args": args, "rows": rows})
 
     def envelope(seq_key: str, seq: int, **rest: Any) -> dict:
         return {seq_key: seq, "epoch": st.epoch, "mode": st.mode, **rest}
@@ -162,7 +177,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     # -------------------------------------------------------------------- reads
 
     @app.post("/tools/changes_since")
-    async def changes_since(body: dict = Body(...), x_agent_id: str | None = Header(None)):
+    async def changes_since(body: dict = Body(...), x_agent_id: str | None = Header(None),
+                            x_read_source: str | None = Header(None)):
         t0 = time.perf_counter()
         agent = agent_of(x_agent_id)
         since = require(body, "since_seq", int)
@@ -170,12 +186,14 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             seq = await counter()
             rows = await run("changes_since", Q.CHANGES_SINCE, {"since": since})
             note_read(agent, seq)
+            await emit_read(agent, "changes_since", seq, None, body, len(rows), x_read_source)
         m.tool_latency.labels("changes_since").observe(time.perf_counter() - t0)
         changes = [{k: v for k, v in r.items() if v is not None} for r in rows]
         return envelope("latest_seq", seq, changes=changes)
 
     @app.post("/tools/get_context")
-    async def get_context(body: dict = Body(...), x_agent_id: str | None = Header(None)):
+    async def get_context(body: dict = Body(...), x_agent_id: str | None = Header(None),
+                          x_read_source: str | None = Header(None)):
         t0 = time.perf_counter()
         agent = agent_of(x_agent_id)
         fid = require(body, "flight_id", str)
@@ -184,11 +202,13 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             flight = await flight_state(fid)
             known = await run("get_context", Q.FLIGHT_KNOWN, {"flight": fid})
             note_read(agent, seq)
+            await emit_read(agent, "get_context", seq, None, body, 1 + len(known), x_read_source)
         m.tool_latency.labels("get_context").observe(time.perf_counter() - t0)
         return envelope("read_at_seq", seq, flight=flight, known=known)
 
     @app.post("/tools/run_query")
-    async def run_query(body: dict = Body(...), x_agent_id: str | None = Header(None)):
+    async def run_query(body: dict = Body(...), x_agent_id: str | None = Header(None),
+                        x_read_source: str | None = Header(None)):
         t0 = time.perf_counter()
         agent = agent_of(x_agent_id)
         name = body.get("name")
@@ -202,6 +222,7 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             seq = await counter()
             rows = await run(name, stmt, build(body))
             note_read(agent, seq)
+            await emit_read(agent, "run_query", seq, name, body, len(rows), x_read_source)
         m.tool_latency.labels("run_query").observe(time.perf_counter() - t0)
         return envelope("read_at_seq", seq, rows=rows)
 

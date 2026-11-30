@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from agents.llm import ModelClient, ToolExecutor
+from agents.llm import HARNESS_HEADERS, ModelClient, ToolExecutor
 from agents.roles import cares_about, render, system_prompt
 
 
@@ -39,12 +39,12 @@ def main() -> None:
 
     while True:
         try:
-            res = executor.http.post("/tools/changes_since", json={"since_seq": last_seq}).json()
+            res = executor.http.post("/tools/changes_since", json={"since_seq": last_seq}, headers=HARNESS_HEADERS).json()
             if res.get("epoch") != epoch:  # store was reset: start over (gap 5)
                 if epoch is not None:
                     log.info("store reset (epoch %s); starting over", res.get("epoch"))
                 epoch, last_seq = res.get("epoch"), 0
-                res = executor.http.post("/tools/changes_since", json={"since_seq": 0}).json()
+                res = executor.http.post("/tools/changes_since", json={"since_seq": 0}, headers=HARNESS_HEADERS).json()
 
             relevant = [c for c in res["changes"] if cares_about(c, role)]
             if relevant:
@@ -52,7 +52,7 @@ def main() -> None:
                 while settle:
                     time.sleep(settle)
                     newer = executor.http.post("/tools/changes_since",
-                                               json={"since_seq": res["latest_seq"]}).json()
+                                               json={"since_seq": res["latest_seq"]}, headers=HARNESS_HEADERS).json()
                     if newer.get("epoch") != epoch:
                         break
                     more = [c for c in newer["changes"] if cares_about(c, role)]
@@ -65,7 +65,7 @@ def main() -> None:
                 # cares_about decides *whether* to act; the model sees every change by others in
                 # this epoch, so e.g. the passenger agent can cite the operator's K1 even though K1
                 # alone never wakes it (and last_seq already moved past it).
-                everything = executor.http.post("/tools/changes_since", json={"since_seq": 0}).json()
+                everything = executor.http.post("/tools/changes_since", json={"since_seq": 0}, headers=HARNESS_HEADERS).json()
                 seen = [c for c in everything.get("changes", []) if c.get("by") != role
                         and c.get("seq", 0) <= res["latest_seq"]]
                 n = model.run_model_with_tools(prompt, render(seen, res["latest_seq"]), executor, epoch)

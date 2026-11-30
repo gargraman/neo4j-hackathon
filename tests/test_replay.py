@@ -330,3 +330,40 @@ async def test_shared_rebook_onto_cancelled_flight_with_current_base_is_unavaila
     assert after["rejected_other"] == before["rejected_other"] + 1
     rej = [e for e in await backlog(c) if e.get("result") == "rejected"]
     assert rej[-1]["error"] == "flight_unavailable" and "enforced_by" not in rej[-1]
+
+
+async def test_model_reads_emit_read_events(ctx):
+    c = ctx
+    await run_until_crew_cancel(c)
+    reads = [e for e in await backlog(c) if e["type"] == "Read"]
+    alt = [e for e in reads if e["query"] == "alternatives"]
+    assert alt[0]["by"] == "passenger" and alt[0]["read_at_seq"] == 3
+    assert alt[0]["args"] == {"passenger_id": "P9"} and alt[0]["rows"] == 1
+    assert alt[0]["tool"] == "run_query" and alt[0]["result"] == "read"
+    assert {e["by"] for e in reads} <= {"aircraft", "crew", "passenger"}
+    stats = (await c.get("/admin/stats")).json()
+    assert stats["reads"] == len(reads) and stats["queries"] == len([e for e in reads if e["tool"] == "run_query"])
+
+
+async def test_read_event_shapes_for_each_tool(ctx):
+    c = ctx
+    await run_until_crew_cancel(c)
+    await ok(c, "passenger", "get_context", flight_id="F56")
+    await ok(c, "crew", "changes_since", since_seq=3)
+    reads = [e for e in await backlog(c) if e["type"] == "Read"]
+    gc = [e for e in reads if e["tool"] == "get_context"][-1]
+    assert gc["query"] is None and gc["args"] == {"flight_id": "F56"}
+    assert gc["by"] == "passenger" and gc["rows"] == 4  # 1 + K3, K4, D1
+    cs = [e for e in reads if e["tool"] == "changes_since"][-1]
+    assert cs["query"] is None and cs["args"] == {"since_seq": 3} and cs["by"] == "crew"
+    assert cs["rows"] == 2  # K4 and D1 come after seq 3
+
+
+async def test_harness_and_operator_reads_emit_nothing(ctx):
+    c = ctx
+    await c.post("/tools/changes_since", json={"since_seq": 0},
+                 headers={"X-Agent-Id": "crew", "X-Read-Source": "harness"})
+    await ok(c, "operator", "run_query", **q("cascade", flight_id="F12"))
+    assert [e for e in await backlog(c) if e["type"] == "Read"] == []
+    stats = (await c.get("/admin/stats")).json()
+    assert stats["reads"] == 0 and stats["queries"] == 0

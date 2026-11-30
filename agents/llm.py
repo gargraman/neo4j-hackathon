@@ -26,6 +26,8 @@ from context_service.tools_schema import TOOLS
 log = logging.getLogger("agent")
 MAX_ROUNDS = 12
 NUDGE_ROUNDS = 6
+# Marks the harness's own reads so the context service does not show them as model reads.
+HARNESS_HEADERS = {"X-Read-Source": "harness"}
 
 
 class ToolExecutor:
@@ -52,7 +54,7 @@ class ToolExecutor:
         self.nudged = True
         data = self.http.post("/tools/run_query", json={
             "name": "missed_connections", "flight_id": None, "passenger_id": None,
-            "crew_id": None, "decision_id": None}).json()
+            "crew_id": None, "decision_id": None}, headers=HARNESS_HEADERS).json()
         if "rows" not in data or (self.epoch is not None and data.get("epoch") != self.epoch):
             return None
         rows = data["rows"]

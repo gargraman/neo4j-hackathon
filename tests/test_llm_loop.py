@@ -89,3 +89,21 @@ def test_end_of_turn_check_gives_one_followup():
     n = ModelClient(client=client, model="m").run_model_with_tools("sys", "changes", ex)
     assert n == 1 and len(requests) == 3  # stopped, nudged once, acted, stopped for good
     assert requests[1]["input"][-1] == {"role": "user", "content": "Check before stopping: P1 Priya still unhandled."}
+
+
+def test_only_the_harness_check_is_tagged_as_harness_read():
+    from agents.llm import HARNESS_HEADERS, ToolExecutor
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers.get("x-read-source"))
+        return httpx.Response(200, json={"read_at_seq": 1, "epoch": 1, "rows": []})
+
+    ex = ToolExecutor("http://ctx.test", "passenger")
+    ex.http = httpx.Client(base_url="http://ctx.test", headers={"X-Agent-Id": "passenger"},
+                           transport=httpx.MockTransport(handler))
+    ex.new_turn(1)
+    ex.call("run_query", {"name": "alternatives", "passenger_id": "P9"})
+    assert ex.followup() is None
+    assert seen == [None, HARNESS_HEADERS["X-Read-Source"]]
