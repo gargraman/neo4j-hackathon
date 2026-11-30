@@ -316,20 +316,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             ctx_seq = flight["ctx_seq"]
             m.lag.labels(agent).observe(max(0, (await counter()) - base))
 
-            # 3. Version check (A2), shared mode only.
-            if enforce and ctx_seq > base:
-                await reject(ToolError(
-                    409, "stale_write",
-                    f"{fid} changed after you read it. Call get_context for {fid}, then decide again.",
-                    retryable=True, flight_id=fid, base_seq=base, ctx_seq=ctx_seq), stale=True)
-            if enforce and kind == "rebook_passenger" and (flight["status"] == "cancelled"
-                                                           or flight["seats_free"] <= 0):
-                await reject(ToolError(409, "flight_unavailable",
-                                       f"{fid} is {flight['status']} with {flight['seats_free']} seats. "
-                                       "Run alternatives again and pick another flight.",
-                                       flight_id=fid, status=flight["status"]))
-
-            # 4. Conflict accounting: a decision that lands on a cancelled or full flight.
+            # 3. No Python pre-check: the guarded statement below is what rejects (A2).
+            # Conflict accounting: a decision that lands on a cancelled or full flight.
             conflicting = kind in ("rebook_passenger", "hold_flight") and (
                 flight["status"] == "cancelled" or flight["seats_free"] <= 0)
 
@@ -338,11 +326,20 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             if kind == "rebook_passenger":
                 params |= {"pid": pid, "leg": leg}
             rows = await run(kind, Q.DECISION_STATEMENTS[kind], params)
-            if not rows:  # guard failed inside the statement: defence in depth
-                await reject(ToolError(409, "stale_write",
-                                       f"{fid} changed after you read it. Call get_context for {fid}, "
-                                       "then decide again.", retryable=True, flight_id=fid,
-                                       base_seq=base, ctx_seq=ctx_seq), stale=True)
+            if not rows:
+                # Relate's guarded statement rejected the write. The service only labels why.
+                unavailable = kind == "rebook_passenger" and (flight["status"] == "cancelled"
+                                                              or flight["seats_free"] <= 0)
+                if unavailable and not (enforce and ctx_seq > base):
+                    await reject(ToolError(409, "flight_unavailable",
+                                           f"{fid} is {flight['status']} with {flight['seats_free']} seats. "
+                                           "Run alternatives again and pick another flight.",
+                                           flight_id=fid, flight_status=flight["status"]))
+                await reject(ToolError(
+                    409, "stale_write",
+                    f"{fid} changed after you read it. Call get_context for {fid}, then decide again.",
+                    retryable=True, flight_id=fid, base_seq=base, ctx_seq=ctx_seq,
+                    enforced_by="relate"), stale=True)
             seq = rows[0]["seq"]
             note_own_write(agent, seq)
             st.stats["accepted"] += 1
@@ -383,6 +380,10 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     @app.get("/metrics")
     async def metrics():
         return PlainTextResponse(generate_latest(m.registry), media_type=CONTENT_TYPE_LATEST)
+
+    @app.get("/admin/history")
+    async def history():
+        return {"epoch": st.epoch, "events": [e for e in st.history if e["epoch"] == st.epoch]}
 
     @app.get("/flights")
     async def flights():

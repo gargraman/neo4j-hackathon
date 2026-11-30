@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from context_service.relate_client import RelateClient
+from tests.conftest import PW
+
 
 async def call(c, agent: str, tool: str, **body):
     r = await c.post(f"/tools/{tool}", json=body, headers={"X-Agent-Id": agent})
@@ -265,3 +268,44 @@ async def test_ui_is_served_at_root(service):
     for path in ("/events?replay=1", "/admin/stats", "/flights", "/admin/reset", "/admin/mode",
                  "/tools/post_fact", "/tools/run_query"):
         assert path in r.text
+
+
+# ------------------------------------------------------- Relate does the rejecting
+
+async def backlog(c) -> list[dict]:
+    return (await c.get("/admin/history")).json()["events"]
+
+
+async def test_stale_rejection_is_enforced_by_relate(ctx):
+    c = ctx
+    await run_until_crew_cancel(c)
+    status, err = await call(c, "passenger", "record_decision", kind="rebook_passenger",
+                             flight_id="F56", action="rebook Sam onto F56", based_on=["K3"],
+                             base_seq=3, passenger_id="P9", leg=2)
+    assert status == 409 and err["error"]["code"] == "stale_write"
+    assert err["error"]["base_seq"] == 3 and err["error"]["ctx_seq"] == 5
+    rej = [e for e in await backlog(c) if e.get("result") == "rejected"]
+    assert rej[-1]["enforced_by"] == "relate"
+
+
+async def test_baseline_rebook_onto_full_flight_is_unavailable(ctx, relate_url):
+    """Fills F34 with a direct Relate write (no seed change), then Priya's rebook must say why."""
+    c = ctx
+    await c.post("/admin/mode", json={"mode": "baseline"})
+    await c.post("/admin/reset")
+    await ok(c, "operator", "post_fact", kind="delay", flight_id="F12", text="F12 delayed 90 min",
+             delay_minutes=90, passenger_id=None)
+    # The knock-on delay is what lets Priya's connection onto F34 work (as in the drift scene).
+    await ok(c, "aircraft", "post_fact", kind="delay", flight_id="F34",
+             text="F34 delayed 90 min, late inbound aircraft N101", delay_minutes=90, passenger_id=None)
+    alt = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P1"))
+    assert "F34" in [a["flight"] for a in alt["rows"]]
+    db = RelateClient(relate_url, "relate", PW)
+    try:
+        await db.run("MATCH (f:Flight {id:'F34'}) SET f.seats_free = 0")
+    finally:
+        await db.close()
+    status, err = await call(c, "passenger", "record_decision", kind="rebook_passenger",
+                             flight_id="F34", action="rebook Priya onto F34", based_on=["K1", "K2"],
+                             base_seq=alt["read_at_seq"], passenger_id="P1", leg=2)
+    assert status == 409 and err["error"]["code"] == "flight_unavailable"

@@ -175,7 +175,8 @@ NODE_COUNT = "MATCH (n) RETURN count(n) AS c"
 # ------------------------------------------------------------------------- writes
 # Each write is ONE statement: counter increment, node creation, effect, ctx_seq.
 # The service pre-validates every id under its write lock, so the only way a
-# guarded statement returns no rows is the guard itself.
+# guarded statement returns no rows is the guard itself. Relate's guarded statement
+# is the only thing that rejects; the service labels why.
 
 POST_FACT_DELAY = """
 MATCH (c:Counter {id:'ctx'}) SET c.seq = c.seq + 1
