@@ -1,0 +1,198 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { initialState, applyEvent } from "../../ui/state.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory } from "../../ui/copy.js";
+
+// The board after reset, as /flights returns it (seed/seed.py).
+const FLIGHTS = [
+  { id: "F12", origin: "ORD", dest: "DEN", status: "scheduled", delay_min: 0, seats_free: 12, ctx_seq: 0 },
+  { id: "F34", origin: "DEN", dest: "SFO", status: "scheduled", delay_min: 0, seats_free: 5, ctx_seq: 0 },
+  { id: "F56", origin: "SFO", dest: "SEA", status: "scheduled", delay_min: 0, seats_free: 3, ctx_seq: 0 },
+  { id: "F78", origin: "DEN", dest: "SFO", status: "scheduled", delay_min: 0, seats_free: 4, ctx_seq: 0 },
+  { id: "F90", origin: "DEN", dest: "OAK", status: "scheduled", delay_min: 0, seats_free: 2, ctx_seq: 0 },
+  { id: "F60", origin: "SFO", dest: "SEA", status: "scheduled", delay_min: 0, seats_free: 0, ctx_seq: 0 },
+];
+const row = (id, extra) => ({ ...FLIGHTS.find((f) => f.id === id), ...extra });
+const base = { epoch: 1, mode: "shared", ts: "2026-01-01T10:00:00+00:00" };
+
+// The scripted story (tests/test_replay.py), with the fields the service emits.
+const K1 = { ...base, type: "Fact", result: "accepted", id: "K1", seq: 1, kind: "delay", by: "operator", flight: "F12",
+  text: "F12 delayed 90 min, technical", minutes: 90, passenger: null,
+  flights_changed: [row("F12", { status: "delayed", delay_min: 90, ctx_seq: 1 })] };
+const K2 = { ...base, type: "Fact", result: "accepted", id: "K2", seq: 2, kind: "delay", by: "aircraft", flight: "F34",
+  text: "F34 delayed 90 min, late inbound aircraft N101", minutes: 90, passenger: null,
+  flights_changed: [row("F34", { status: "delayed", delay_min: 90, ctx_seq: 2 })] };
+const K3 = { ...K2, id: "K3", seq: 3, flight: "F56", text: "F56 delayed 90 min, late inbound aircraft N101",
+  flights_changed: [row("F56", { status: "delayed", delay_min: 90, ctx_seq: 3 })] };
+const K4 = { ...base, type: "Fact", result: "accepted", id: "K4", seq: 4, kind: "crew_timeout", by: "crew", flight: "F56",
+  text: "Crew C7 exceeds duty on F56 by 60 min", minutes: null, passenger: null, flights_changed: [] };
+const D1 = { ...base, type: "Decision", result: "accepted", id: "D1", seq: 5, kind: "cancel_flight", by: "crew", flight: "F56",
+  text: "cancel F56, crew C7 over duty limit", passenger: null, based_on: ["K3", "K4"], base_seq: 3, conflict: false,
+  flights_changed: [row("F56", { status: "cancelled", delay_min: 90, ctx_seq: 5 })] };
+const D2 = { ...base, type: "Decision", result: "rejected", id: "D2", kind: "rebook_passenger", by: "passenger", flight: "F56",
+  text: "rebook Sam onto F56", passenger: "P9", error: "stale_write", base_seq: 3, ctx_seq: 5, flight_id: "F56",
+  retryable: true, enforced_by: "relate" };
+const D3 = { ...base, type: "Decision", result: "accepted", id: "D3", seq: 6, kind: "rebook_passenger", by: "passenger",
+  flight: "F34", text: "rebook Priya onto F34 to SFO, 17 km from OAK", passenger: "P1", based_on: ["K1", "K2"], base_seq: 5,
+  conflict: false,
+  flights_changed: [row("F34", { status: "delayed", delay_min: 90, seats_free: 4, ctx_seq: 6 }), row("F90", { seats_free: 3, ctx_seq: 6 })] };
+const K5 = { ...base, type: "Fact", result: "accepted", id: "K5", seq: 7, kind: "note", by: "passenger", flight: "F60",
+  text: "Sam (P9) has no alternative to SEA after F56 was cancelled; needs agent help", minutes: null, passenger: "P9",
+  flights_changed: [row("F60")] };
+const SHARED = [K1, K2, K3, K4, D1, D2, D3, K5];
+// The baseline run: Sam's rebook goes through onto the cancelled flight.
+const CONFLICT = { ...base, mode: "baseline", type: "Decision", result: "accepted", id: "D2", seq: 6, kind: "rebook_passenger",
+  by: "passenger", flight: "F56", text: "rebook Sam onto F56", passenger: "P9", based_on: ["K2"], base_seq: 3, conflict: true,
+  flights_changed: [row("F56", { status: "cancelled", seats_free: 2, ctx_seq: 6 }), row("F60", { ctx_seq: 6 })] };
+
+// Each event narrated against the state that includes it, as the console does.
+function walk(events) {
+  let s = initialState("shared", FLIGHTS);
+  const out = [];
+  for (const e of events) { s = applyEvent(s, e); out.push({ e, s }); }
+  return out;
+}
+const stateAt = (events, id) => walk(events).find((x) => x.e.id === id).s;
+
+const BAD = [/\b[KD]\d+\b/, /[—–]/, /undefined/, /\bnull\b/, /NaN/, /\[object/];
+function clean(str, where) {
+  assert.equal(typeof str, "string", `${where}: not a string`);
+  assert.ok(str.trim().length > 0, `${where}: empty`);
+  for (const re of BAD) assert.doesNotMatch(str, re, `${where}: ${str}`);
+}
+
+test("narrate explains the cascade", () => {
+  const s = stateAt(SHARED, "K2");
+  const line = narrate(K2, s);
+  assert.match(line, /same plane/);
+  assert.match(line, /F34/);
+});
+
+test("narrate names both late flights once the cascade is complete", () => {
+  const line = narrate(K3, stateAt(SHARED, "K3"));
+  assert.match(line, /same plane/);
+  assert.match(line, /F34 and F56/);
+  assert.match(line, /F12/);
+});
+
+test("narrate explains Sam's block", () => {
+  const line = narrate(D2, stateAt(SHARED, "D2"));
+  assert.match(line, /Sam/);
+  assert.match(line, /out of date/);
+  assert.match(line, /Relate/);
+});
+
+test("narrate explains Priya's rebooking in city names", () => {
+  const line = narrate(D3, stateAt(SHARED, "D3"));
+  assert.match(line, /Priya/);
+  assert.match(line, /F34/);
+  assert.match(line, /San Francisco/);
+  assert.match(line, /Oakland/);
+});
+
+test("narrate explains the baseline conflict", () => {
+  const s = walk([K1, K2, K3, K4, D1, CONFLICT]).at(-1).s;
+  const line = narrate(CONFLICT, s);
+  assert.match(line, /Sam/);
+  assert.match(line, /cancelled/);
+});
+
+test("narrate falls back for unknown events", () => {
+  const s = initialState("shared", FLIGHTS);
+  for (const e of [
+    { type: "Decision", kind: "hold_flight", by: "crew", flight: "F34", result: "accepted" },
+    { type: "Fact", kind: "made_up" },
+    { type: "Decision", result: "rejected", error: "flight_unavailable", kind: "rebook_passenger", by: "passenger", flight: "F60", passenger: "P42" },
+    { type: "Decision", result: "rejected", error: "no_evidence" },
+    { type: "Fact", kind: "missed_connection", by: "passenger", flight: "F90", passenger: "P1" },
+    { type: "Fact", kind: "note", by: "crew", flight: "F12", text: "" },
+    { type: "Fact", kind: "delay", by: "aircraft" },
+    { type: "Read", tool: "run_query", by: "crew", read_at_seq: 3 },
+    { type: "Admin", result: "reset" },
+    { type: "Admin", result: "mode", mode: "baseline" },
+    { type: "Board", flights: FLIGHTS, read_at_seq: 0 },
+    { type: "Mystery" },
+    {},
+  ]) {
+    clean(narrate(e, s), `narrate ${JSON.stringify(e)}`);
+    const c = cardText(e, s);
+    clean(c.title, `cardText.title ${JSON.stringify(e)}`);
+    clean(c.body, `cardText.body ${JSON.stringify(e)}`);
+  }
+});
+
+test("narrate does not need a state", () => {
+  for (const e of [...SHARED, CONFLICT]) {
+    clean(narrate(e, undefined), `narrate ${e.id} without state`);
+    const c = cardText(e, undefined);
+    clean(c.title, `${e.id} title`); clean(c.body, `${e.id} body`);
+  }
+});
+
+test("story strings contain no ids or dashes", () => {
+  for (const { e, s } of [...walk(SHARED), ...walk([K1, K2, K3, K4, D1, CONFLICT])]) {
+    clean(narrate(e, s), `narrate ${e.id}`);
+    const c = cardText(e, s);
+    clean(c.title, `cardText.title ${e.id}`);
+    clean(c.body, `cardText.body ${e.id}`);
+  }
+});
+
+test("story strings keep sentences short", () => {
+  for (const { e, s } of walk(SHARED)) {
+    const c = cardText(e, s);
+    for (const str of [narrate(e, s), c.title, c.body]) {
+      for (const sentence of str.split(/(?<=[.!?])\s+/)) {
+        const words = sentence.split(/\s+/).filter(Boolean).length;
+        assert.ok(words <= 22, `${e.id}: ${words} words: ${sentence}`);
+      }
+    }
+  }
+});
+
+test("a stale rejection card says Relate blocked it", () => {
+  const c = cardText(D2, stateAt(SHARED, "D2"));
+  assert.equal(c.title, "Blocked by Relate: this change was based on old information.");
+  assert.match(c.body, /Sam/);
+  assert.match(c.body, /Nothing was saved/);
+});
+
+test("Sam's note says a person is asked for help", () => {
+  const s = stateAt(SHARED, "K5");
+  assert.match(narrate(K5, s), /Sam/);
+  assert.match(narrate(K5, s), /person/);
+  assert.match(cardText(K5, s).title, /Sam/);
+});
+
+test("whyStory explains Priya's move from two reporters", () => {
+  const rows = [
+    { decided_by: "passenger", action: D3.text, fact: "K1", because: K1.text, reported_by: "operator" },
+    { decided_by: "passenger", action: D3.text, fact: "K2", because: K2.text, reported_by: "aircraft" },
+  ];
+  const t = whyStory(rows, D3);
+  assert.match(t, /^Priya was moved because: F12 was 90 min late \(reported by the operator\) and F34 was also late \(reported by the aircraft planner\)\./);
+  assert.match(t, /The passenger desk never spoke to either; it read their reports from the graph\./);
+  clean(t, "whyStory");
+});
+
+test("whyStory is never empty", () => {
+  clean(whyStory([], D1), "whyStory no rows");
+  clean(whyStory(undefined, {}), "whyStory nothing");
+  clean(whyStory([{ fact: "K9", because: "something odd", reported_by: "crew" }], D1), "whyStory odd row");
+});
+
+test("agent names are fixed", () => {
+  assert.deepEqual(Object.values(AGENTS).map((a) => a.name), ["Operator", "Aircraft planner", "Crew scheduler", "Passenger desk"]);
+  assert.deepEqual(Object.keys(AGENTS), ["operator", "aircraft", "crew", "passenger"]);
+  for (const a of Object.values(AGENTS)) clean(a.job, a.name);
+});
+
+test("every airport on the board has a city name, and every seeded passenger a name", () => {
+  for (const f of FLIGHTS) { assert.ok(CITIES[f.origin], f.origin); assert.ok(CITIES[f.dest], f.dest); }
+  assert.deepEqual(PEOPLE, { P1: "Priya", P9: "Sam" });
+});
+
+test("the glossary has one short sentence per term", () => {
+  assert.deepEqual(Object.keys(GLOSSARY).sort(), ["connection", "duty_limit", "rebook", "version"]);
+  for (const [k, v] of Object.entries(GLOSSARY)) clean(v, k);
+});

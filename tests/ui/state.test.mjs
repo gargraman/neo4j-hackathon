@@ -201,6 +201,23 @@ test("a current Board wins even when its ctx_seq is lower, as after a reset", ()
   assert.equal(s2.flights.F56.ctx_seq, 0);
 });
 
+test("reset race: a new run's write before the post-reset Board does not keep the old run's rows", () => {
+  const s0 = fold(initialState("shared", FLIGHTS), storyEvents());  // F56 cancelled at ctx_seq 5
+  const s1 = applyEvent(s0, { type: "Admin", result: "reset", epoch: 2, mode: "shared", ts: base.ts });
+  // K1 of the new run lands before /flights answers; the board was read before K1 (read_at_seq 0).
+  const k1 = { ...fact("K1", 1, "operator", "F12", { flights_changed: [{ ...FLIGHTS[0], delay_min: 90, ctx_seq: 1 }] }), epoch: 2 };
+  const s2 = applyEvent(s1, k1);
+  const s3 = applyEvent(s2, { type: "Board", flights: FLIGHTS, read_at_seq: 0 });
+  assert.equal(s3.flights.F56.status, "scheduled", "the previous run's cancellation is gone");
+  assert.equal(s3.flights.F56.ctx_seq, 0);
+  assert.equal(s3.flights.F12.delay_min, 90, "the new run's own write survives the older read");
+  assert.equal(s3.flights.F12.ctx_seq, 1);
+  // Once the board is reseeded, an older read in the same run is guarded as before.
+  const d1 = { ...decision("D1", 2, "crew", "cancel_flight", "F56", { flights_changed: [{ ...FLIGHTS[1], status: "cancelled", ctx_seq: 2 }] }), epoch: 2 };
+  const s4 = applyEvent(applyEvent(s3, d1), { type: "Board", flights: FLIGHTS, read_at_seq: 1 });
+  assert.equal(s4.flights.F56.status, "cancelled");
+});
+
 test("the module exports exactly initialState and applyEvent", async () => {
   const mod = await import("../../ui/state.js");
   assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState"]);

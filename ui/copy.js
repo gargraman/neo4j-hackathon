@@ -1,2 +1,323 @@
-// UI strings. Empty until the Story view lands.
-export {};
+// Story view copy: every sentence a non-expert reads. Pure functions, no DOM.
+// Rules: no ids (K1, D1, C7, N101) or unexplained acronyms, no em or en dashes, sentences under
+// about 20 words, and each agent keeps one name everywhere. Flight numbers (F34) are fine: they are
+// what passengers see. Every function returns a non-empty string for any input, known or not.
+
+export const AGENTS = {
+  operator: { name: "Operator", job: "Reports the first delay" },
+  aircraft: { name: "Aircraft planner", job: "Works out which later flights the same plane is late for" },
+  crew: { name: "Crew scheduler", job: "Checks crews don't work past their legal hours" },
+  passenger: { name: "Passenger desk", job: "Finds new flights for people who miss a connection" },
+};
+
+// From seed/seed.py: PASSENGERS and AIRPORTS.
+export const PEOPLE = { P1: "Priya", P9: "Sam" };
+export const CITIES = { ORD: "Chicago", DEN: "Denver", SFO: "San Francisco", OAK: "Oakland", SEA: "Seattle" };
+
+export const GLOSSARY = {
+  connection: "A connection is the next flight a passenger catches after landing, so a late first flight can make them miss it.",
+  duty_limit: "The crew duty limit is the most minutes a crew may legally work in one day.",
+  rebook: "To rebook is to move a passenger onto a different flight when their planned one no longer works.",
+  version: "The version is a number in the shared graph that goes up by one with every saved change.",
+};
+
+// ------------------------------------------------------------------ helpers
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const agentKnown = (by) => Object.prototype.hasOwnProperty.call(AGENTS, by);
+// "the passenger desk" mid-sentence, "The passenger desk" at the start of one.
+const who = (by) => (agentKnown(by) ? `the ${AGENTS[by].name.toLowerCase()}` : "an agent");
+const Who = (by) => cap(who(by));
+const flightOf = (e) => str(e.flight) || str(e.flight_id) || "a flight";
+const isFlight = (f) => /^F\d+$/.test(f);
+const city = (code) => CITIES[code] || null;
+const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const minutesIn = (text) => { const m = /(\d+)\s*min/.exec(text || ""); return m ? Number(m[1]) : null; };
+const minutesOf = (e) => (Number.isFinite(e.minutes) && e.minutes > 0 ? e.minutes : minutesIn(e.text));
+
+function personOf(e) {
+  const pid = str(e.passenger) || str(e.passenger_id);
+  if (pid && PEOPLE[pid]) return PEOPLE[pid];
+  const named = Object.values(PEOPLE).find((n) => new RegExp(`\\b${n}\\b`).test(e.text || e.action || ""));
+  return named || null;
+}
+
+// The run so far, as far as a state is given. Narration never needs one, but it reads better with it.
+function ctx(s) {
+  const events = s && Array.isArray(s.events) ? s.events : [];
+  const flights = (s && s.flights) || {};
+  const accepted = events.filter((x) => x && x.result === "accepted");
+  return {
+    events, flights, accepted,
+    // The flight the day's trouble started on: the operator's delay.
+    firstDelay: (accepted.find((x) => x.type === "Fact" && x.kind === "delay" && x.by === "operator") || {}).flight,
+    route(f) {
+      const r = flights[f]; if (!r) return null;
+      const a = city(r.origin), b = city(r.dest);
+      return a && b ? `${a} to ${b}` : null;
+    },
+    cancelled(f) {
+      return (flights[f] && flights[f].status === "cancelled") || accepted.some((x) => x.kind === "cancel_flight" && x.flight === f);
+    },
+  };
+}
+
+// The flights the aircraft planner has called late so far, up to and including e.
+function cascadeSoFar(e, c) {
+  const upto = typeof e.seq === "number" ? e.seq : Infinity;
+  const fl = c.accepted
+    .filter((x) => x.type === "Fact" && x.kind === "delay" && x.by === "aircraft" && (x.seq ?? 0) <= upto)
+    .map((x) => x.flight).filter(isFlight);
+  const own = flightOf(e);
+  if (isFlight(own) && !fl.includes(own)) fl.push(own);
+  return [...new Set(fl)];
+}
+
+// What a decision tried to do, as a verb phrase: "put Sam on F56", "cancel F56".
+function actionOf(e) {
+  const f = flightOf(e), p = personOf(e) || "a passenger";
+  switch (e.kind) {
+    case "rebook_passenger": return `put ${p} on ${f}`;
+    case "cancel_flight": return `cancel ${f}`;
+    case "hold_flight": return `hold ${f}`;
+    default: return `change ${f}`;
+  }
+}
+
+function refusalReason(e) {
+  const f = flightOf(e);
+  switch (e.error) {
+    case "flight_unavailable": return `${f} is full or cancelled`;
+    case "no_evidence": return "it did not point to any known report";
+    case "not_found": return "a detail did not match the records";
+    case "epoch_changed": return "a new run had already started";
+    default: return "it did not pass the checks";
+  }
+}
+
+// After a rebook, the flight the passenger was going to take is the other row in flights_changed.
+function rebookCities(e, c) {
+  const f = flightOf(e);
+  const rows = Array.isArray(e.flights_changed) ? e.flights_changed : [];
+  const now = rows.find((r) => r && r.id === f) || c.flights[f];
+  const old = rows.find((r) => r && r.id !== f);
+  return { to: now ? city(now.dest) : null, was: old ? city(old.dest) : null };
+}
+
+function staleCause(e, c) {
+  const f = flightOf(e);
+  const cause = c.accepted.find((x) => x.seq === e.ctx_seq);
+  return cause && cause.kind === "cancel_flight" ? `${f} was cancelled after it last looked` : `${f} changed after it last looked`;
+}
+
+const overBy = (e) => { const m = /by\s+(\d+)\s*min/.exec(e.text || ""); return m ? Number(m[1]) : null; };
+
+// ---------------------------------------------------------------------- COPY
+// One row per event pattern: when it applies, the narrator line, and the card. First match wins.
+const COPY = [
+  {
+    key: "operator delay",
+    when: (e) => e.type === "Fact" && e.kind === "delay" && e.by === "operator",
+    narrate: (e) => { const m = minutesOf(e), f = flightOf(e);
+      return `The operator reports ${f} is ${m ? `${m} min late` : "running late"}, so later flights may be hit too.`; },
+    card: (e, c) => { const m = minutesOf(e), f = flightOf(e), r = c.route(f);
+      return { title: `${cap(f)} is ${m ? `${m} min late` : "running late"}`,
+        body: `${r ? `${f} flies from ${r}. ` : ""}A person on duty reports it, and every later step starts here.` }; },
+  },
+  {
+    key: "aircraft delay (the cascade)",
+    when: (e) => e.type === "Fact" && e.kind === "delay" && e.by === "aircraft",
+    narrate: (e, c) => { const fl = cascadeSoFar(e, c), f = flightOf(e), from = c.firstDelay;
+      if (!from || !fl.length) return `The same plane reaches ${f} late from an earlier flight, so ${f} is late too.`;
+      return `The same plane that flies ${from} is due to fly ${list(fl)} next, so ${fl.length > 1 ? "those are" : `${fl[0]} is`} late too.`; },
+    card: (e, c) => { const f = flightOf(e), from = c.firstDelay;
+      return { title: `${cap(f)} is late too`,
+        body: from ? `The same plane flies ${from} first, so it reaches ${f} late.` : `The same plane reaches ${f} late from an earlier flight.` }; },
+  },
+  {
+    key: "other delay",
+    when: (e) => e.type === "Fact" && e.kind === "delay",
+    narrate: (e) => { const m = minutesOf(e);
+      return `${Who(e.by)} reports ${flightOf(e)} is ${m ? `${m} min late` : "running late"}.`; },
+    card: (e) => { const m = minutesOf(e);
+      return { title: `${cap(flightOf(e))} is ${m ? `${m} min late` : "running late"}`, body: `${Who(e.by)} reported the delay.` }; },
+  },
+  {
+    key: "crew over the duty limit",
+    when: (e) => e.type === "Fact" && e.kind === "crew_timeout",
+    narrate: (e) => { const o = overBy(e), f = flightOf(e);
+      return `${Who(e.by)} finds the crew of ${f} would work ${o ? `${o} min ` : ""}past their legal hours.`; },
+    card: (e) => { const o = overBy(e);
+      return { title: `Crew hours run out on ${flightOf(e)}`,
+        body: `With the delay, the crew would work ${o ? `${o} min ` : ""}past their legal limit.` }; },
+  },
+  {
+    key: "missed connection",
+    when: (e) => e.type === "Fact" && e.kind === "missed_connection",
+    narrate: (e) => `${Who(e.by)} sees ${personOf(e) || "a passenger"} will miss ${flightOf(e)}.`,
+    card: (e) => ({ title: `${cap(personOf(e) || "a passenger")} will miss ${flightOf(e)}`,
+      body: "The earlier flight now lands too late to catch it." }),
+  },
+  {
+    key: "note asking a person for help",
+    when: (e) => e.type === "Fact" && e.kind === "note" && !!personOf(e),
+    narrate: (e) => `${Who(e.by)} can't find ${personOf(e)} another flight, so it asks a person for help.`,
+    card: (e) => ({ title: `${personOf(e)} needs a person's help`,
+      body: `No flight is left that works for ${personOf(e)}, so ${who(e.by)} asks a person.` }),
+  },
+  {
+    key: "note",
+    when: (e) => e.type === "Fact" && e.kind === "note",
+    narrate: (e) => `${Who(e.by)} leaves a note for a person about ${flightOf(e)}.`,
+    card: (e) => ({ title: "A note for a person", body: `${Who(e.by)} left a note about ${flightOf(e)}.` }),
+  },
+  {
+    key: "any other report",
+    when: (e) => e.type === "Fact",
+    narrate: (e) => `${Who(e.by)} adds a report about ${flightOf(e)} to the shared graph.`,
+    card: (e) => ({ title: `A new report about ${flightOf(e)}`, body: `${Who(e.by)} added it to the shared graph.` }),
+  },
+  {
+    key: "change blocked as out of date",
+    when: (e) => e.type === "Decision" && e.result === "rejected" && e.error === "stale_write",
+    narrate: (e, c) => `${Who(e.by)} tries to ${actionOf(e)}, but ${staleCause(e, c)}. Its information is out of date, so Relate refuses and nothing is saved.`,
+    card: (e, c) => ({ title: "Blocked by Relate: this change was based on old information.",
+      body: `${Who(e.by)} tried to ${actionOf(e)}. ${cap(staleCause(e, c))}. Nothing was saved.` }),
+  },
+  {
+    key: "change refused for another reason",
+    when: (e) => e.type === "Decision" && e.result === "rejected",
+    narrate: (e) => `${Who(e.by)} tries to ${actionOf(e)}, but it is refused because ${refusalReason(e)}. Nothing is saved.`,
+    card: (e) => ({ title: "Change refused", body: `${Who(e.by)} tried to ${actionOf(e)}, but ${refusalReason(e)}. Nothing was saved.` }),
+  },
+  {
+    key: "change written onto a cancelled or full flight (check off)",
+    when: (e) => e.type === "Decision" && e.conflict,
+    narrate: (e, c) => { const f = flightOf(e), st = c.cancelled(f) ? "cancelled" : "full";
+      return `${Who(e.by)} tries to ${actionOf(e)}, but ${f} was already ${st}. With the check off, it goes through.`; },
+    card: (e, c) => { const f = flightOf(e), st = c.cancelled(f) ? "cancelled" : "full";
+      const title = e.kind === "rebook_passenger" ? `${cap(personOf(e) || "a passenger")} booked onto a ${st} flight` : `${cap(f)} changed, but it was ${st}`;
+      return { title, body: `${cap(f)} was already ${st}. Relate's check is off, so the change went through anyway.` }; },
+  },
+  {
+    key: "flight cancelled",
+    when: (e) => e.type === "Decision" && e.kind === "cancel_flight",
+    narrate: (e, c) => { const f = flightOf(e);
+      const crew = c.accepted.some((x) => x.kind === "crew_timeout" && x.flight === f);
+      return crew ? `${Who(e.by)} cancels ${f}, because its crew can't legally fly it.` : `${Who(e.by)} cancels ${f}.`; },
+    card: (e, c) => { const f = flightOf(e);
+      const crew = c.accepted.some((x) => x.kind === "crew_timeout" && x.flight === f);
+      return { title: `${cap(f)} is cancelled`,
+        body: crew ? `No crew can legally fly it, so ${who(e.by)} cancels it.` : `${Who(e.by)} cancelled it.` }; },
+  },
+  {
+    key: "passenger rebooked",
+    when: (e) => e.type === "Decision" && e.kind === "rebook_passenger",
+    narrate: (e, c) => { const f = flightOf(e), p = personOf(e) || "a passenger", { to, was } = rebookCities(e, c);
+      if (to && was && to !== was) return `${Who(e.by)} moves ${p} to ${f}, which lands in ${to} instead of ${was}.`;
+      if (to) return `${Who(e.by)} moves ${p} to ${f}, which still lands in ${to}.`;
+      return `${Who(e.by)} moves ${p} to ${f}.`; },
+    card: (e, c) => { const f = flightOf(e), { to, was } = rebookCities(e, c);
+      const where = to && was && to !== was ? `${f} lands in ${to} instead of ${was}.` : to ? `${f} still lands in ${to}.` : `${f} still has room.`;
+      return { title: `${cap(personOf(e) || "a passenger")} moves to ${f}`, body: `The old connection no longer works. ${where}` }; },
+  },
+  {
+    key: "flight held",
+    when: (e) => e.type === "Decision" && e.kind === "hold_flight",
+    narrate: (e) => `${Who(e.by)} holds ${flightOf(e)} so it waits for people still on their way.`,
+    card: (e) => ({ title: `${cap(flightOf(e))} is held`, body: `${Who(e.by)} asked it to wait before leaving.` }),
+  },
+  {
+    key: "any other decision",
+    when: (e) => e.type === "Decision",
+    narrate: (e) => `${Who(e.by)} records a decision about ${flightOf(e)}.`,
+    card: (e) => ({ title: `A decision about ${flightOf(e)}`, body: `${Who(e.by)} recorded it in the shared graph.` }),
+  },
+  {
+    key: "read",
+    when: (e) => e.type === "Read",
+    narrate: (e) => `${Who(e.by)} reads the latest from the shared graph.`,
+    card: (e) => ({ title: "A look at the graph", body: `${Who(e.by)} read the latest from the shared graph.` }),
+  },
+  {
+    key: "reset",
+    when: (e) => e.type === "Admin" && e.result === "reset",
+    narrate: () => "A new run starts from the morning schedule.",
+    card: () => ({ title: "New run", body: "The shared graph is wiped and the board is back to the morning schedule." }),
+  },
+  {
+    key: "mode switch",
+    when: (e) => e.type === "Admin",
+    narrate: (e) => (e.mode === "baseline" ? "The next run turns Relate's check off." : "The next run keeps Relate's check on."),
+    card: (e) => ({ title: e.mode === "baseline" ? "Check off" : "Check on",
+      body: e.mode === "baseline" ? "The next run lets changes based on old information through." : "The next run refuses changes based on old information." }),
+  },
+  {
+    key: "board",
+    when: (e) => e.type === "Board",
+    narrate: () => "The flight board is up to date.",
+    card: () => ({ title: "Flight board", body: "The flight board is up to date." }),
+  },
+  {
+    key: "anything else",
+    when: () => true,
+    narrate: () => "Something changed in the shared graph.",
+    card: () => ({ title: "An update", body: "Something changed in the shared graph." }),
+  },
+];
+
+const rowFor = (e) => COPY.find((r) => r.when(e));
+const safe = (t, fallback) => (typeof t === "string" && t.trim() && !/undefined|\bnull\b|NaN/.test(t) ? t : fallback);
+
+// One Story sentence (sometimes two) for the narrator line. s is the state that includes e; optional.
+export function narrate(e, s) {
+  const ev = e && typeof e === "object" ? e : {};
+  return safe(cap(rowFor(ev).narrate(ev, ctx(s))), "Something changed in the shared graph.");
+}
+
+// A card in Story view: a human headline and a sentence of why.
+export function cardText(e, s) {
+  const ev = e && typeof e === "object" ? e : {};
+  const c = rowFor(ev).card(ev, ctx(s)) || {};
+  return { title: safe(c.title, "An update"), body: safe(c.body, "Something changed in the shared graph.") };
+}
+
+// ------------------------------------------------------------------- Why?
+// rows come from run_query why: {decided_by, action, fact, because, reported_by}. The console may add the
+// fact's own {kind, flight, minutes} from the run; without them the fact text is read for a flight and minutes.
+function factPhrase(row, delaysBefore) {
+  const text = str(row.because) || "";
+  const flight = str(row.flight) || (/\bF\d+\b/.exec(text) || [])[0] || null;
+  const minutes = Number.isFinite(row.minutes) && row.minutes > 0 ? row.minutes : minutesIn(text);
+  const kind = row.kind || (/crew|duty/i.test(text) ? "crew_timeout" : minutes ? "delay" : "note");
+  if (kind === "delay" && flight) {
+    return delaysBefore ? `${flight} was also late` : `${flight} was ${minutes ? `${minutes} min late` : "late"}`;
+  }
+  if (kind === "crew_timeout" && flight) return `the crew of ${flight} would work past their legal hours`;
+  return flight ? `there was a report about ${flight}` : "there was a report in the graph";
+}
+
+export function whyStory(rows, decision) {
+  const d = decision && typeof decision === "object" ? decision : {};
+  const rs = Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object") : [];
+  const f = flightOf(d), p = personOf(d);
+  const subject = d.kind === "rebook_passenger" ? `${p || "The passenger"} was moved`
+    : d.kind === "cancel_flight" ? `${cap(f)} was cancelled`
+    : d.kind === "hold_flight" ? `${cap(f)} was held` : "This decision was made";
+  const decider = agentKnown(d.by) ? d.by : (rs[0] && rs[0].decided_by);
+  if (!rs.length) return `${subject}, but no reports in the graph are linked to it.`;
+
+  let delays = 0;
+  const parts = rs.map((r) => {
+    const phrase = factPhrase(r, delays);
+    if (/ late$/.test(phrase)) delays += 1;
+    return `${phrase} (reported by ${who(r.reported_by)})`;
+  });
+  const others = [...new Set(rs.map((r) => r.reported_by))].filter((a) => a !== decider);
+  let end;
+  if (others.length > 2) end = `${Who(decider)} never spoke to any of them; it read their reports from the graph.`;
+  else if (others.length === 2) end = `${Who(decider)} never spoke to either; it read their reports from the graph.`;
+  else if (others.length === 1) end = `${Who(decider)} never spoke to ${who(others[0])}; it read the report from the graph.`;
+  else end = `${Who(decider)} read every report from the graph.`;
+  return `${subject} because: ${list(parts)}. ${end}`;
+}
