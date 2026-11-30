@@ -151,6 +151,13 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
                             flight_id=fid)
         return rows[0]
 
+    async def flight_rows(*ids: str) -> list[dict]:
+        # Call under st.lock, after the write: the rows are what the board looks like now.
+        rows: list[dict] = []
+        for fid in dict.fromkeys(ids):
+            rows += await run("flight_row", Q.FLIGHT_ROW, {"flight": fid})
+        return rows
+
     async def emit(event: dict) -> None:
         event = {"epoch": st.epoch, "mode": st.mode, "ts": _now(), **event}
         st.history.append(event)
@@ -266,7 +273,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             m.writes.labels(agent, kind, "accepted").inc()
             m.seq.set(seq)
             await emit({"result": "accepted", "type": "Fact", "id": fact_id, "seq": seq, "kind": kind,
-                        "by": agent, "flight": fid, "text": text, "minutes": minutes, "passenger": pid})
+                        "by": agent, "flight": fid, "text": text, "minutes": minutes, "passenger": pid,
+                        "flights_changed": await flight_rows(fid)})
         m.tool_latency.labels("post_fact").observe(time.perf_counter() - t0)
         return {"fact_id": fact_id, "seq": seq, "epoch": st.epoch}
 
@@ -312,12 +320,14 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
                 await reject(ToolError(422, "no_evidence",
                                        f"Unknown fact ids {unknown}. Use fact ids from changes_since "
                                        "or get_context.", unknown=unknown))
+            old_fid = None
             if kind == "rebook_passenger":
                 legs = await run("passenger_leg", Q.PASSENGER_LEG, {"pid": pid, "leg": leg})
                 if not legs:
                     await reject(ToolError(404, "not_found",
                                            f"Passenger {pid} has no leg {leg}. Use passenger_id and leg "
                                            "from missed_connections or alternatives."))
+                old_fid = legs[0]["flight"]
                 if leg > 1:
                     valid = await run("rebook_valid", Q.REBOOK_VALID,
                                       {"pid": pid, "prev": leg - 1, "flight": fid, "mct": Q.MCT_MIN})
@@ -371,7 +381,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
                 m.conflicts.labels(st.mode).inc()
             await emit({"result": "accepted", "type": "Decision", "id": decision_id, "seq": seq, "kind": kind,
                         "by": agent, "flight": fid, "text": action, "passenger": pid,
-                        "based_on": based_on, "base_seq": base, "conflict": conflicting})
+                        "based_on": based_on, "base_seq": base, "conflict": conflicting,
+                        "flights_changed": await flight_rows(fid, *([old_fid] if old_fid else []))})
         m.tool_latency.labels("record_decision").observe(time.perf_counter() - t0)
         return {"decision_id": decision_id, "seq": seq, "epoch": st.epoch}
 
@@ -405,6 +416,12 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     @app.get("/admin/history")
     async def history():
         return {"epoch": st.epoch, "events": [e for e in st.history if e["epoch"] == st.epoch]}
+
+    @app.get("/queries")
+    async def queries():
+        return {"named": {name: spec[0] for name, spec in Q.NAMED_QUERIES.items()},
+                "guarded": {"cancel_flight": Q.CANCEL_FLIGHT, "hold_flight": Q.HOLD_FLIGHT,
+                            "rebook_passenger": Q.REBOOK_PASSENGER}}
 
     @app.get("/flights")
     async def flights():

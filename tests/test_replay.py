@@ -367,3 +367,53 @@ async def test_harness_and_operator_reads_emit_nothing(ctx):
     assert [e for e in await backlog(c) if e["type"] == "Read"] == []
     stats = (await c.get("/admin/stats")).json()
     assert stats["reads"] == 0 and stats["queries"] == 0
+
+
+# ------------------------------------------------------- board deltas and real Cypher
+
+async def test_flight_deltas_rebuild_board(ctx):
+    c = ctx
+    start = {f["id"]: f for f in (await c.get("/flights")).json()["flights"]}
+    await run_until_crew_cancel(c)
+    alt = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P1"))
+    await ok(c, "passenger", "record_decision", kind="rebook_passenger", flight_id="F34",
+             action="rebook Priya", based_on=["K1", "K2"], base_seq=alt["read_at_seq"],
+             passenger_id="P1", leg=2)
+    events = await backlog(c)
+    board = dict(start)
+    for e in events:
+        for row in e.get("flights_changed", []):
+            board[row["id"]] = {**board[row["id"]], **row}
+    live = {f["id"]: f for f in (await c.get("/flights")).json()["flights"]}
+    assert board == live
+    rebook = [e for e in events if e.get("kind") == "rebook_passenger"][-1]
+    assert [r["id"] for r in rebook["flights_changed"]] == ["F34", "F90"]
+    # Delta rows carry exactly the /flights keys, so a reducer can merge them blindly.
+    assert all(set(r) == set(live["F34"]) for e in events for r in e.get("flights_changed", []))
+
+
+async def test_only_accepted_writes_carry_flight_deltas(ctx):
+    c = ctx
+    await run_until_crew_cancel(c)
+    status, _ = await call(c, "passenger", "record_decision", kind="rebook_passenger",
+                           flight_id="F56", action="rebook Sam onto F56", based_on=["K2"],
+                           base_seq=3, passenger_id="P9", leg=2)
+    assert status == 409
+    events = await backlog(c)
+    for e in events:
+        if e.get("type") in ("Fact", "Decision") and e["result"] == "accepted":
+            assert e["flights_changed"] and e["flights_changed"][0]["id"] == e["flight"]
+        else:
+            assert "flights_changed" not in e
+    cancel = next(e for e in events if e.get("kind") == "cancel_flight")
+    assert cancel["flights_changed"][0]["status"] == "cancelled"
+    assert cancel["flights_changed"][0]["ctx_seq"] == cancel["seq"]
+
+
+async def test_queries_endpoint_serves_real_cypher(service):
+    body = (await service.get("/queries")).json()
+    from context_service import queries as Q
+    assert set(body["named"]) == set(Q.NAMED_QUERIES)
+    assert body["named"]["cascade"] == Q.CASCADE
+    assert set(body["guarded"]) == {"cancel_flight", "hold_flight", "rebook_passenger"}
+    assert "f.ctx_seq <= $base_seq" in body["guarded"]["rebook_passenger"]

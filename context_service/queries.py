@@ -37,13 +37,22 @@ RETURN n.seq AS seq, labels(n)[0] AS type, n.id AS id, n.kind AS kind,
 ORDER BY seq
 """
 
-LIST_FLIGHTS = """
-MATCH (f:Flight)-[:FROM]->(o:Airport), (f)-[:TO]->(d:Airport)
-RETURN f.id AS id, o.code AS origin, d.code AS dest, f.status AS status,
+# One column list serves /flights and the per-write board deltas (`flights_changed`), so the
+# two can never drift apart.
+_FLIGHT_ROW_COLUMNS = """f.id AS id, o.code AS origin, d.code AS dest, f.status AS status,
        f.est_dep AS est_dep, f.est_arr AS est_arr,
        duration.inSeconds(f.sched_dep, f.est_dep).seconds / 60 AS delay_min,
-       f.seats_free AS seats_free, f.ctx_seq AS ctx_seq
+       f.seats_free AS seats_free, f.ctx_seq AS ctx_seq"""
+
+LIST_FLIGHTS = f"""
+MATCH (f:Flight)-[:FROM]->(o:Airport), (f)-[:TO]->(d:Airport)
+RETURN {_FLIGHT_ROW_COLUMNS}
 ORDER BY f.sched_dep
+"""
+
+FLIGHT_ROW = f"""
+MATCH (f:Flight {{id:$flight}})-[:FROM]->(o:Airport), (f)-[:TO]->(d:Airport)
+RETURN {_FLIGHT_ROW_COLUMNS}
 """
 
 # ------------------------------------------------------------- named queries (run_query)
