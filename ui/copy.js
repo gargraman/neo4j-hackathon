@@ -350,18 +350,19 @@ export function whyStory(rows, decision) {
 // The search key for the version check inside a guarded statement. The clause shown is always cut from
 // the statement text the service serves at /queries, never typed here.
 export const GUARD_TERM = "f.ctx_seq <= $base_seq";
-const CLAUSE_END = /\n\s*(?:OPTIONAL\s+MATCH|MATCH|WITH|SET|CREATE|MERGE|DELETE|DETACH|UNWIND|RETURN|CALL)\b/;
+// The next clause keyword, on the same line or a later one. Cypher keywords are case-insensitive.
+const CLAUSE_END = /\s+(?:OPTIONAL\s+MATCH|MATCH|WITH|SET|CREATE|MERGE|DELETE|DETACH|UNWIND|RETURN|CALL|ORDER\s+BY|LIMIT)\b/i;
 
 // Every WHERE clause in a statement, each as one line with its whitespace collapsed.
 function whereClauses(cypher) {
   const text = typeof cypher === "string" ? cypher : "";
   const out = [];
-  const re = /\bWHERE\b/g;
+  const re = /\bWHERE\b/gi;
   let m;
   while ((m = re.exec(text))) {
     const rest = text.slice(m.index);
-    const end = rest.search(CLAUSE_END);
-    out.push((end < 0 ? rest : rest.slice(0, end)).replace(/\s+/g, " ").trim());
+    const end = rest.slice(5).search(CLAUSE_END);  // past "WHERE" itself
+    out.push((end < 0 ? rest : rest.slice(0, end + 5)).replace(/\s+/g, " ").trim());
   }
   return out;
 }
@@ -369,14 +370,15 @@ function whereClauses(cypher) {
 // The guard as Relate evaluated it for e. guardedCypher is the statement text from /queries.
 //   clause  the WHERE clause that holds the version check, else the first WHERE clause, else ""
 //   values  "ctx_seq <= base_seq" with the numbers filled in, e.g. "5 <= 3", else ""
-//   result  "guard off" in baseline ($enforce = false), else "true" or "false" for the version check
+//   result  "" when either version is missing, "guard off" in baseline ($enforce = false), else "true" or
+//           "false" for the version check
 export function guardLine(e, guardedCypher) {
   const ev = e && typeof e === "object" ? e : {};
   const all = whereClauses(guardedCypher);
   const clause = all.find((c) => c.includes(GUARD_TERM)) || all[0] || "";
   const known = Number.isInteger(ev.ctx_seq) && Number.isInteger(ev.base_seq);
   const values = known ? `${ev.ctx_seq} <= ${ev.base_seq}` : "";
-  const result = ev.mode === "baseline" ? "guard off" : known && ev.ctx_seq <= ev.base_seq ? "true" : "false";
+  const result = !known ? "" : ev.mode === "baseline" ? "guard off" : ev.ctx_seq <= ev.base_seq ? "true" : "false";
   return { clause, values, result };
 }
 

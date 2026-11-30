@@ -435,6 +435,7 @@ function drawGuard(g, guarded) {
   else code.append(clause.slice(0, at), el("mark", result === "true" ? "pass" : "fail", GUARD_TERM), clause.slice(at + GUARD_TERM.length));
   g.appendChild(code);
   if (values) g.append(el("span", "arrow", "→"), el("span", "vals", values));
+  if (!result) return;  // a version is missing, so there is nothing to evaluate
   if (result === "guard off") {
     if (values) g.append(el("span", "arrow", "→"), el("span", "res fail", e.ctx_seq <= e.base_seq ? "true" : "false"));
     g.append(el("span", "arrow", "→"), el("span", "res off", "guard off ($enforce = false): written anyway"));

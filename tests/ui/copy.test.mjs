@@ -279,7 +279,29 @@ test("guardLine falls back to the whole WHERE clause and never throws", () => {
     assert.equal(g.values, "5 <= 3");
   }
   assert.equal(guardLine(undefined, HOLD_FLIGHT).values, "");
-  assert.equal(guardLine({}, HOLD_FLIGHT).result, "false");
+});
+
+test("guardLine cuts the clause from one-line Cypher", () => {
+  const one = "MATCH (f:Flight {id:$flight}) WHERE $enforce = false OR f.ctx_seq <= $base_seq MATCH (c:Counter {id:'ctx'}) SET c.seq = c.seq + 1 RETURN seq";
+  const g = guardLine({ base_seq: 3, ctx_seq: 5, mode: "shared" }, one);
+  assert.equal(g.clause, "WHERE $enforce = false OR f.ctx_seq <= $base_seq");
+  assert.equal(g.result, "false");
+});
+
+test("guardLine cuts the clause from lowercase Cypher", () => {
+  const lower = "match (f:Flight {id:$flight})\nwhere $enforce = false or f.ctx_seq <= $base_seq\nmatch (c:Counter {id:'ctx'}) set c.seq = c.seq + 1\nreturn seq";
+  assert.equal(guardLine({ base_seq: 3, ctx_seq: 5 }, lower).clause, "where $enforce = false or f.ctx_seq <= $base_seq");
+  const oneLower = "match (f:Flight) where f.ctx_seq <= $base_seq with f return f";
+  assert.equal(guardLine({ base_seq: 3, ctx_seq: 5 }, oneLower).clause, "where f.ctx_seq <= $base_seq");
+});
+
+test("guardLine gives no result when a version is missing", () => {
+  for (const e of [{}, { base_seq: 3 }, { ctx_seq: 5 }, { ctx_seq: 5, base_seq: null, mode: "baseline" }, undefined]) {
+    const g = guardLine(e, HOLD_FLIGHT);
+    assert.equal(g.values, "");
+    assert.equal(g.result, "");
+    assert.equal(g.clause, "WHERE $enforce = false OR f.ctx_seq <= $base_seq", "the clause still shows");
+  }
 });
 
 test("readChip names the read, its version and its row count", () => {
