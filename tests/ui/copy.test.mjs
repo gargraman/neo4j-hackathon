@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { initialState, applyEvent } from "../../ui/state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory } from "../../ui/copy.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS } from "../../ui/copy.js";
 
 // The board after reset, as /flights returns it (seed/seed.py).
 const FLIGHTS = [
@@ -229,6 +229,78 @@ test("the glossary explains Relate", () => {
 });
 
 test("the glossary has one short sentence per term", () => {
-  assert.deepEqual(Object.keys(GLOSSARY).sort(), ["connection", "duty_limit", "rebook", "relate", "version"]);
+  assert.deepEqual(Object.keys(GLOSSARY).sort(), ["based_on", "connection", "decision", "duty_limit", "fact", "outdated_write", "rebook", "relate", "version"]);
   for (const [k, v] of Object.entries(GLOSSARY)) clean(v, k);
+});
+
+// ------------------------------------------------------------ Technical view
+const REBOOK_PASSENGER = `
+MATCH (f:Flight {id:$flight})
+WHERE f.seats_free > 0
+  AND ($enforce = false OR (f.ctx_seq <= $base_seq AND f.status <> 'cancelled'))
+MATCH (c:Counter {id:'ctx'}) SET c.seq = c.seq + 1
+WITH f, c.seq AS seq
+RETURN DISTINCT seq
+`;
+const HOLD_FLIGHT = `
+MATCH (f:Flight {id:$flight}) WHERE $enforce = false OR f.ctx_seq <= $base_seq
+MATCH (c:Counter {id:'ctx'}) SET c.seq = c.seq + 1
+RETURN DISTINCT seq
+`;
+
+test("guardLine for Sam", () => {
+  const g = guardLine({ base_seq: 3, ctx_seq: 5, kind: "rebook_passenger", result: "rejected", error: "stale_write", mode: "shared" }, REBOOK_PASSENGER);
+  assert.ok(g.clause.includes("f.ctx_seq <= $base_seq"), g.clause);
+  assert.ok(g.clause.startsWith("WHERE "), g.clause);
+  assert.ok(!g.clause.includes("MATCH"), "the clause stops before the next MATCH");
+  assert.equal(g.values, "5 <= 3");
+  assert.equal(g.result, "false");
+});
+
+test("guardLine in baseline", () => {
+  const e = { type: "Decision", result: "accepted", conflict: true, mode: "baseline", kind: "rebook_passenger", base_seq: 3, ctx_seq: 5 };
+  const g = guardLine(e, REBOOK_PASSENGER);
+  assert.equal(g.result, "guard off");
+  assert.equal(g.values, "5 <= 3");
+});
+
+test("guardLine takes the clause from the statement it is given", () => {
+  const g = guardLine({ base_seq: 5, ctx_seq: 5, mode: "shared", kind: "hold_flight" }, HOLD_FLIGHT);
+  assert.equal(g.clause, "WHERE $enforce = false OR f.ctx_seq <= $base_seq");
+  assert.equal(g.result, "true", "a shared-mode write based on the latest version passes the guard");
+});
+
+test("guardLine falls back to the whole WHERE clause and never throws", () => {
+  const other = "MATCH (f:Flight)\nWHERE f.version <= $seen\nRETURN f";
+  assert.equal(guardLine({ base_seq: 3, ctx_seq: 5 }, other).clause, "WHERE f.version <= $seen");
+  for (const bad of [undefined, null, "", "MATCH (n) RETURN n", 42]) {
+    const g = guardLine({ base_seq: 3, ctx_seq: 5 }, bad);
+    assert.equal(g.clause, "");
+    assert.equal(g.values, "5 <= 3");
+  }
+  assert.equal(guardLine(undefined, HOLD_FLIGHT).values, "");
+  assert.equal(guardLine({}, HOLD_FLIGHT).result, "false");
+});
+
+test("readChip names the read, its version and its row count", () => {
+  const r = { type: "Read", tool: "run_query", query: "alternatives", args: { passenger_id: "P9" }, read_at_seq: 3, rows: 1 };
+  assert.equal(readChip(r), "read v3 · alternatives(P9) · 1 row");
+  assert.equal(readChip({ ...r, query: "missed_connections", args: {}, rows: 2 }), "read v3 · missed_connections · 2 rows");
+  assert.equal(readChip({ type: "Read", tool: "get_context", query: null, args: { flight_id: "F56" }, read_at_seq: 5, rows: 4 }), "read v5 · get_context(F56) · 4 rows");
+  assert.equal(readChip({ tool: "changes_since", args: { since_seq: 0 }, read_at_seq: 0, rows: 0 }), "read v0 · changes_since(0) · 0 rows");
+  assert.doesNotMatch(readChip({}), /undefined|null|NaN|[—–]/);
+});
+
+test("the How it works strip is three steps with no dashes", () => {
+  assert.equal(HOW_IT_WORKS.length, 3);
+  for (const t of HOW_IT_WORKS) assert.doesNotMatch(t, /[—–]/);
+});
+
+test("techReason explains rejections that are not about versions", () => {
+  assert.match(techReason({ error: "flight_unavailable", flight: "F56", flight_status: "cancelled" }), /F56 is cancelled/);
+  assert.match(techReason({ error: "not_an_alternative", flight: "F78", passenger: "P9" }), /F78/);
+  assert.match(techReason({ error: "no_evidence", unknown: ["K99"] }), /K99/);
+  for (const e of [{}, { error: "weird" }, { error: "not_found" }, { error: "epoch_changed" }]) {
+    assert.doesNotMatch(techReason(e), /undefined|null|NaN|[—–]/);
+  }
 });

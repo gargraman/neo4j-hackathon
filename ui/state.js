@@ -1,7 +1,7 @@
 // Ops Room console state: a pure reducer over the context service's event stream.
 // No DOM, no network, no clock. app.js feeds it live events; replay and tests feed it recorded ones.
 //
-// The module exports initialState and applyEvent only.
+// The module exports initialState, applyEvent and readBands (a pure view of s.reads for the Technical timeline).
 //
 // State = { mode, epoch, events, reads, flights, counters, beats, replay, sinceReset }
 //   events    accepted and rejected writes of the current run, in store order (Admin and Read excluded)
@@ -109,4 +109,16 @@ export function applyEvent(s, e) {
   const next = { ...s, epoch, events: [...s.events, e], flights, counters, sinceReset };
   next.beats = deriveBeats(next);
   return next;
+}
+
+// The reads grouped by agent, then by the graph version they saw: { passenger: { 3: [Read, Read] } }.
+// A read at version N belongs between timeline row N and row N+1. Arrival order is kept within a band.
+export function readBands(s) {
+  const bands = {};
+  for (const r of (s && s.reads) || []) {
+    if (!r || typeof r.by !== "string" || !Number.isInteger(r.read_at_seq)) continue;
+    const agent = (bands[r.by] ||= {});
+    (agent[r.read_at_seq] ||= []).push(r);
+  }
+  return bands;
 }

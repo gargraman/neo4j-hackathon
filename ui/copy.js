@@ -20,7 +20,18 @@ export const GLOSSARY = {
   relate: "Relate is the shared database where the agents post what they know and read each other's news.",
   rebook: "To rebook is to move a passenger onto a different flight when their planned one no longer works.",
   version: "The version is a number in the shared graph that goes up by one with every saved change.",
+  fact: "A fact is something an agent reports to the shared graph, like a delay or a missed connection.",
+  decision: "A decision is an action an agent records in the shared graph, like cancelling or rebooking.",
+  based_on: "Based on lists the facts a decision cites, so anyone can trace why it was made.",
+  outdated_write: "An outdated write is based on a version older than the flight's latest change, so Relate refuses it.",
 };
+
+// Technical view labels (ids and versions are fine there).
+export const HOW_IT_WORKS = [
+  "① Agents never message each other",
+  "② They read the graph and note its version",
+  "③ Every write says which version it saw. If the flight changed since, Relate rejects it.",
+];
 
 // ------------------------------------------------------------------ helpers
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -333,4 +344,63 @@ export function whyStory(rows, decision) {
   else if (others.length === 1) end = `${Who(decider)} never spoke to ${who(others[0])}; it read the report from the graph.`;
   else end = `${Who(decider)} read every report from the graph.`;
   return `${subject} because: ${list(parts)}. ${end}`;
+}
+
+// ---------------------------------------------------------- Technical view
+// The search key for the version check inside a guarded statement. The clause shown is always cut from
+// the statement text the service serves at /queries, never typed here.
+export const GUARD_TERM = "f.ctx_seq <= $base_seq";
+const CLAUSE_END = /\n\s*(?:OPTIONAL\s+MATCH|MATCH|WITH|SET|CREATE|MERGE|DELETE|DETACH|UNWIND|RETURN|CALL)\b/;
+
+// Every WHERE clause in a statement, each as one line with its whitespace collapsed.
+function whereClauses(cypher) {
+  const text = typeof cypher === "string" ? cypher : "";
+  const out = [];
+  const re = /\bWHERE\b/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const rest = text.slice(m.index);
+    const end = rest.search(CLAUSE_END);
+    out.push((end < 0 ? rest : rest.slice(0, end)).replace(/\s+/g, " ").trim());
+  }
+  return out;
+}
+
+// The guard as Relate evaluated it for e. guardedCypher is the statement text from /queries.
+//   clause  the WHERE clause that holds the version check, else the first WHERE clause, else ""
+//   values  "ctx_seq <= base_seq" with the numbers filled in, e.g. "5 <= 3", else ""
+//   result  "guard off" in baseline ($enforce = false), else "true" or "false" for the version check
+export function guardLine(e, guardedCypher) {
+  const ev = e && typeof e === "object" ? e : {};
+  const all = whereClauses(guardedCypher);
+  const clause = all.find((c) => c.includes(GUARD_TERM)) || all[0] || "";
+  const known = Number.isInteger(ev.ctx_seq) && Number.isInteger(ev.base_seq);
+  const values = known ? `${ev.ctx_seq} <= ${ev.base_seq}` : "";
+  const result = ev.mode === "baseline" ? "guard off" : known && ev.ctx_seq <= ev.base_seq ? "true" : "false";
+  return { clause, values, result };
+}
+
+// A read chip: "read v3 · alternatives(P9) · 1 row".
+export function readChip(r) {
+  const ev = r && typeof r === "object" ? r : {};
+  const name = ev.tool === "run_query" ? str(ev.query) || "run_query" : str(ev.tool) || "read";
+  const args = Object.values(ev.args && typeof ev.args === "object" ? ev.args : {})
+    .filter((v) => v !== null && v !== undefined && v !== "").map(String);
+  const n = Number.isInteger(ev.rows) ? ev.rows : 0;
+  const at = Number.isInteger(ev.read_at_seq) ? `v${ev.read_at_seq}` : "v?";
+  return `read ${at} · ${args.length ? `${name}(${args.join(", ")})` : name} · ${n} ${n === 1 ? "row" : "rows"}`;
+}
+
+// Why a write was refused when the reason is not a version: the service's error code, then the detail.
+export function techReason(e) {
+  const ev = e && typeof e === "object" ? e : {};
+  const f = flightOf(ev), p = str(ev.passenger) || str(ev.passenger_id) || "the passenger";
+  switch (ev.error) {
+    case "flight_unavailable": return `flight_unavailable: ${f} is ${str(ev.flight_status) || "cancelled or full"}, so the rebook statement matched no row.`;
+    case "not_an_alternative": return `not_an_alternative: ${f} does not get ${p} to the connection in time, or leaves from another airport.`;
+    case "no_evidence": return `no_evidence: unknown fact ids ${Array.isArray(ev.unknown) && ev.unknown.length ? ev.unknown.join(", ") : "in based_on"}.`;
+    case "not_found": return `not_found: ${p} has no such leg.`;
+    case "epoch_changed": return "epoch_changed: a reset started a new run before this write.";
+    default: return `${str(ev.error) || "error"}: the write did not pass the service's checks.`;
+  }
 }

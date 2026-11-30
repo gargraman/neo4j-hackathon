@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialState, applyEvent } from "../../ui/state.js";
+import { initialState, applyEvent, readBands } from "../../ui/state.js";
 
 const FLIGHTS = [
   { id: "F12", origin: "AAA", dest: "BBB", status: "delayed", delay_min: 0, seats_free: 10, ctx_seq: 0 },
@@ -218,7 +218,39 @@ test("reset race: a new run's write before the post-reset Board does not keep th
   assert.equal(s4.flights.F56.status, "cancelled");
 });
 
-test("the module exports exactly initialState and applyEvent", async () => {
+test("the module exports exactly initialState, applyEvent and readBands", async () => {
   const mod = await import("../../ui/state.js");
-  assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState"]);
+  assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState", "readBands"]);
+});
+
+const read = (by, at, query, args = {}, rows = 1) => ({
+  ...base, type: "Read", result: "read", tool: query ? "run_query" : "changes_since", by, read_at_seq: at,
+  query: query || null, args, rows,
+});
+
+test("readBands places Sam's read before D1", () => {
+  const ev = storyEvents();
+  const s = fold(initialState("shared", FLIGHTS), [
+    ...ev.slice(0, 3),
+    read("passenger", 3, "missed_connections", {}, 2),
+    read("passenger", 3, "alternatives", { passenger_id: "P9" }, 1),
+    read("crew", 3, "crews_over_limit", {}, 1),
+    ...ev.slice(3),
+  ]);
+  const bands = readBands(s);
+  assert.equal(bands.passenger[3].length, 2);
+  assert.deepEqual(bands.passenger[3].map((r) => r.query), ["missed_connections", "alternatives"], "arrival order kept");
+  assert.equal(bands.passenger[5], undefined, "no band 5 entry for passenger");
+  assert.equal(bands.crew[3].length, 1);
+  assert.deepEqual(readBands(initialState("shared", FLIGHTS)), {});
+});
+
+test("readBands is pure and ignores reads without a version", () => {
+  const s = fold(initialState("shared", FLIGHTS), [read("aircraft", 0, "cascade", { flight_id: "F12" })]);
+  const odd = { ...s, reads: [...s.reads, { type: "Read", by: "crew", read_at_seq: null }] };
+  const frozen = JSON.stringify(odd);
+  const bands = readBands(odd);
+  assert.equal(bands.aircraft[0].length, 1);
+  assert.equal(bands.crew, undefined);
+  assert.equal(JSON.stringify(odd), frozen);
 });
