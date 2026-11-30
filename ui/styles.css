@@ -56,7 +56,6 @@ body[data-view="technical"] [data-story] { display: none !important; }
 .ico-passenger { --i: url("/ui/assets/icons/users-three.svg"); }
 .ico-blocked { --i: url("/ui/assets/icons/prohibit.svg"); }
 .ico-done { --i: url("/ui/assets/icons/check-circle.svg"); }
-.ico-info { --i: url("/ui/assets/icons/info.svg"); }
 .ico-play { --i: url("/ui/assets/icons/play.svg"); }
 .ico-reset { --i: url("/ui/assets/icons/arrow-counter-clockwise.svg"); }
 

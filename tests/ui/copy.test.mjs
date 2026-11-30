@@ -192,7 +192,43 @@ test("every airport on the board has a city name, and every seeded passenger a n
   assert.deepEqual(PEOPLE, { P1: "Priya", P9: "Sam" });
 });
 
+// The service marks any accepted hold or rebook onto a cancelled or full flight as a conflict, in both modes.
+const HOLD = (mode) => ({ ...base, mode, type: "Decision", result: "accepted", id: "D2", seq: 6, kind: "hold_flight",
+  by: "crew", flight: "F56", text: "hold F56", passenger: null, based_on: ["K3"], base_seq: 5, conflict: true,
+  flights_changed: [row("F56", { status: "cancelled", ctx_seq: 6 })] });
+
+test("a shared-mode conflict never claims the check was off", () => {
+  const e = HOLD("shared");
+  const s = walk([K1, K2, K3, K4, D1, e]).at(-1).s;
+  const line = narrate(e, s), c = cardText(e, s);
+  for (const t of [line, c.title, c.body]) { clean(t, "shared hold"); assert.doesNotMatch(t, /check (is )?off|went through anyway|goes through/i, t); }
+  assert.match(line, /already cancelled/);
+  assert.match(line, /changes nothing/);
+  assert.equal(c.title, "F56 is held, but it was already cancelled");
+});
+
+test("a baseline conflict says the check was off", () => {
+  const e = HOLD("baseline");
+  const s = walk([K1, K2, K3, K4, D1, e]).at(-1).s;
+  assert.match(narrate(e, s), /check off/);
+  assert.equal(cardText(e, s).title, "F56 is held, but it was already cancelled");
+  assert.match(cardText(e, s).body, /check is off/);
+  assert.match(cardText(CONFLICT, walk([K1, K2, K3, K4, D1, CONFLICT]).at(-1).s).body, /check is off/);
+});
+
+test("a not_an_alternative refusal is explained", () => {
+  const e = { ...base, type: "Decision", result: "rejected", id: "D4", kind: "rebook_passenger", by: "passenger",
+    flight: "F78", passenger: "P1", error: "not_an_alternative" };
+  const line = narrate(e, initialState("shared", FLIGHTS));
+  clean(line, "not_an_alternative");
+  assert.match(line, /does not get them where they need to go in time/);
+});
+
+test("the glossary explains Relate", () => {
+  assert.equal(GLOSSARY.relate, "Relate is the shared database where the agents post what they know and read each other's news.");
+});
+
 test("the glossary has one short sentence per term", () => {
-  assert.deepEqual(Object.keys(GLOSSARY).sort(), ["connection", "duty_limit", "rebook", "version"]);
+  assert.deepEqual(Object.keys(GLOSSARY).sort(), ["connection", "duty_limit", "rebook", "relate", "version"]);
   for (const [k, v] of Object.entries(GLOSSARY)) clean(v, k);
 });

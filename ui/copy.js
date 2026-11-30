@@ -17,6 +17,7 @@ export const CITIES = { ORD: "Chicago", DEN: "Denver", SFO: "San Francisco", OAK
 export const GLOSSARY = {
   connection: "A connection is the next flight a passenger catches after landing, so a late first flight can make them miss it.",
   duty_limit: "The crew duty limit is the most minutes a crew may legally work in one day.",
+  relate: "Relate is the shared database where the agents post what they know and read each other's news.",
   rebook: "To rebook is to move a passenger onto a different flight when their planned one no longer works.",
   version: "The version is a number in the shared graph that goes up by one with every saved change.",
 };
@@ -90,6 +91,7 @@ function refusalReason(e) {
     case "flight_unavailable": return `${f} is full or cancelled`;
     case "no_evidence": return "it did not point to any known report";
     case "not_found": return "a detail did not match the records";
+    case "not_an_alternative": return "that flight does not get them where they need to go in time";
     case "epoch_changed": return "a new run had already started";
     default: return "it did not pass the checks";
   }
@@ -108,6 +110,13 @@ function staleCause(e, c) {
   const f = flightOf(e);
   const cause = c.accepted.find((x) => x.seq === e.ctx_seq);
   return cause && cause.kind === "cancel_flight" ? `${f} was cancelled after it last looked` : `${f} changed after it last looked`;
+}
+
+// What a decision on a cancelled or full flight amounts to, when nothing about it was out of date.
+function conflictEffect(e, st) {
+  if (e.kind === "hold_flight") return st === "cancelled" ? "Holding it changes nothing." : "Holding it frees no seats.";
+  if (e.kind === "rebook_passenger") return `${cap(personOf(e) || "the passenger")} still needs a flight that works.`;
+  return "The change makes no difference.";
 }
 
 const overBy = (e) => { const m = /by\s+(\d+)\s*min/.exec(e.text || ""); return m ? Number(m[1]) : null; };
@@ -191,13 +200,17 @@ const COPY = [
     card: (e) => ({ title: "Change refused", body: `${Who(e.by)} tried to ${actionOf(e)}, but ${refusalReason(e)}. Nothing was saved.` }),
   },
   {
-    key: "change written onto a cancelled or full flight (check off)",
+    // The service flags these in both modes. Only in baseline did the check let something through.
+    key: "change written onto a cancelled or full flight",
     when: (e) => e.type === "Decision" && e.conflict,
     narrate: (e, c) => { const f = flightOf(e), st = c.cancelled(f) ? "cancelled" : "full";
-      return `${Who(e.by)} tries to ${actionOf(e)}, but ${f} was already ${st}. With the check off, it goes through.`; },
+      if (e.mode === "baseline") return `${Who(e.by)} tries to ${actionOf(e)}, but ${f} was already ${st}. With the check off, it goes through.`;
+      return `${Who(e.by)} chooses to ${actionOf(e)}, but ${f} was already ${st}. ${conflictEffect(e, st)}`; },
     card: (e, c) => { const f = flightOf(e), st = c.cancelled(f) ? "cancelled" : "full";
-      const title = e.kind === "rebook_passenger" ? `${cap(personOf(e) || "a passenger")} booked onto a ${st} flight` : `${cap(f)} changed, but it was ${st}`;
-      return { title, body: `${cap(f)} was already ${st}. Relate's check is off, so the change went through anyway.` }; },
+      const title = e.kind === "rebook_passenger" ? `${cap(personOf(e) || "a passenger")} booked onto a ${st} flight`
+        : e.kind === "hold_flight" ? `${cap(f)} is held, but it was already ${st}` : `${cap(f)} changed, but it was already ${st}`;
+      if (e.mode === "baseline") return { title, body: `${cap(f)} was already ${st}. Relate's check is off, so the change went through anyway.` };
+      return { title, body: `${cap(f)} was already ${st}. ${conflictEffect(e, st)}` }; },
   },
   {
     key: "flight cancelled",
