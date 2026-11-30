@@ -309,3 +309,24 @@ async def test_baseline_rebook_onto_full_flight_is_unavailable(ctx, relate_url):
                              flight_id="F34", action="rebook Priya onto F34", based_on=["K1", "K2"],
                              base_seq=alt["read_at_seq"], passenger_id="P1", leg=2)
     assert status == 409 and err["error"]["code"] == "flight_unavailable"
+
+
+async def test_shared_rebook_onto_cancelled_flight_with_current_base_is_unavailable(ctx):
+    """Not stale: the passenger re-read after the cancel. Relate's statement still returns no rows."""
+    c = ctx
+    await run_until_crew_cancel(c)
+    fresh = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P9"))
+    assert fresh["read_at_seq"] == 5 and fresh["rows"] == []
+    before = (await c.get("/admin/stats")).json()
+    status, err = await call(c, "passenger", "record_decision", kind="rebook_passenger",
+                             flight_id="F56", action="rebook Sam onto F56", based_on=["K3"],
+                             base_seq=fresh["read_at_seq"], passenger_id="P9", leg=2)
+    assert status == 409 and err["error"]["code"] == "flight_unavailable"
+    assert err["error"]["flight_status"] == "cancelled"
+    after = (await c.get("/admin/stats")).json()
+    assert after["seq"] == before["seq"] == 5 and after["nodes"] == before["nodes"]
+    assert after["accepted"] == before["accepted"] and after["conflicts"] == before["conflicts"] == 0
+    assert after["rejected_stale"] == before["rejected_stale"] == 0
+    assert after["rejected_other"] == before["rejected_other"] + 1
+    rej = [e for e in await backlog(c) if e.get("result") == "rejected"]
+    assert rej[-1]["error"] == "flight_unavailable" and "enforced_by" not in rej[-1]
