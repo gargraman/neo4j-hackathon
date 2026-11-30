@@ -1,6 +1,8 @@
 // Ops Room console state: a pure reducer over the context service's event stream.
 // No DOM, no network, no clock. app.js feeds it live events; replay and tests feed it recorded ones.
 //
+// The module exports initialState and applyEvent only.
+//
 // State = { mode, epoch, events, reads, flights, counters, beats, replay }
 //   events    accepted and rejected writes of the current run, in store order (Admin and Read excluded)
 //   reads     the reads the model chose to make (Read events)
@@ -28,7 +30,7 @@ export function initialState(mode, flights) {
 }
 
 // The mode a run actually ran in is stamped on its events; s.mode only says what the next run will use.
-export function runMode(s) {
+function runMode(s) {
   const last = s.events[s.events.length - 1];
   return (last && last.mode) || s.mode;
 }
@@ -51,7 +53,20 @@ function deriveBeats(s) {
   };
 }
 
+// Events the reducer understands, besides the service's own Fact, Decision, Read and Admin:
+//   { type: "Board", flights, read_at_seq }  a /flights read. Replaces the board, nothing else.
+//   If the read is older than writes already applied, a row the run has moved past is kept.
 export function applyEvent(s, e) {
+  if (e.type === "Board") {
+    const flights = byId(e.flights);
+    if (e.read_at_seq < s.counters.version) {
+      for (const [id, cur] of Object.entries(s.flights)) {
+        if (flights[id] && cur.ctx_seq > flights[id].ctx_seq) flights[id] = cur;
+      }
+    }
+    return { ...s, flights };
+  }
+
   if (e.type === "Admin") {
     const next = { ...s, epoch: s.epoch === null ? (e.epoch ?? null) : s.epoch, mode: e.mode || s.mode };
     if (e.result !== "reset") return next;
@@ -86,9 +101,4 @@ export function applyEvent(s, e) {
   const next = { ...s, epoch, events: [...s.events, e], flights, counters };
   next.beats = deriveBeats(next);
   return next;
-}
-
-// Replace the board wholesale, e.g. with a fresh /flights read after the service reset the store.
-export function seedFlights(s, rows) {
-  return { ...s, flights: byId(rows) };
 }

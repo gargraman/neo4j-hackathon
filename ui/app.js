@@ -1,6 +1,6 @@
 // Ops Room console: the DOM and the live layer. All state lives in state.js; this file draws it.
 // render(s) redraws the whole console from a State. connect(), run(), reset() and setMode() talk to the service.
-import { initialState, applyEvent, runMode, seedFlights } from "./state.js";
+import { initialState, applyEvent } from "./state.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -11,7 +11,7 @@ const KIND = {
 const QUIET_MS = 25000;  // the cascade leaves ~17 s gaps between agent turns
 const OPERATOR_FACT = { kind: "delay", flight_id: "F12", text: "F12 delayed 90 min, technical", delay_minutes: 90, passenger_id: null };
 
-let S = initialState("shared", []);  // the console state: only ever replaced by applyEvent or seedFlights
+let S = initialState("shared", []);  // the console state: only ever replaced by applyEvent
 let seeded = false;                  // the board has been seeded from /flights (until then the skeleton rows stay)
 const ui = { busy: false, whyId: null, whyFacts: [], lastEventAt: 0 };
 let seen = new Set();                // events already applied, so a replayed one is not applied twice
@@ -183,6 +183,9 @@ function renderTimeline(s) {
   for (const k of ui.whyFacts) mark(k, "hl", true);
 }
 
+// The mode a run actually ran in is stamped on its events; s.mode only says what the next run will use.
+const runMode = (s) => (s.events.length && s.events[s.events.length - 1].mode) || s.mode;
+
 function renderStory(s) {
   const b = s.beats, rm = runMode(s);
   const set = (id, state, d) => { const n = $(id); n.dataset.state = state || ""; if (d) n.querySelector(".d").textContent = d; };
@@ -308,6 +311,8 @@ function clearRunUi() {
   renderWhyEmpty();
 }
 
+const boardOf = (fl) => ({ type: "Board", flights: fl.flights, read_at_seq: fl.read_at_seq });
+
 function onEvent(e) {
   if (e.type !== "Read") {
     const key = `${e.epoch}|${e.ts}|${e.id}|${e.result}`;
@@ -322,7 +327,7 @@ function onEvent(e) {
     if (e.result === "reset") {
       clearRunUi();
       // The reducer clears the run; the store's own reset put the board back, so read it again.
-      api("/flights").then((fl) => { flightVer = {}; S = seedFlights(S, fl.flights); render(S); })
+      api("/flights").then((fl) => { flightVer = {}; S = applyEvent(S, boardOf(fl)); render(S); })
         .catch((err) => showError(`Context service unreachable: ${err.message}`));
     }
     render(S);
@@ -353,7 +358,8 @@ function connect() {
     let fl = null;
     try { fl = await api("/flights"); } catch (err) { showError(`Context service unreachable: ${err.message}`); }
     if (mine !== opens) return;
-    S = initialState(fl ? fl.mode : S.mode, fl ? fl.flights : Object.values(S.flights));
+    S = initialState(fl ? fl.mode : S.mode, fl ? [] : Object.values(S.flights));
+    if (fl) S = applyEvent(S, boardOf(fl));
     seeded = true;
     clearRunUi(); prevCards = new Set();
     render(S);

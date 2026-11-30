@@ -169,3 +169,39 @@ test("Admin reset clears the run", () => {
   const s3 = applyEvent(s2, fact("K7", 7, "aircraft", "F34"));
   assert.equal(s3.events.length, 1);
 });
+
+test("a Board event replaces flights and leaves the run alone", () => {
+  const s0 = fold(initialState("shared", FLIGHTS), storyEvents());
+  const rows = [{ ...FLIGHTS[0], status: "scheduled", ctx_seq: 0 }, { ...FLIGHTS[1], ctx_seq: 0 }];
+  const s1 = applyEvent(s0, { type: "Board", flights: rows, read_at_seq: 5 });
+  assert.deepEqual(Object.keys(s1.flights), ["F12", "F56"]);
+  assert.equal(s1.flights.F12.status, "scheduled");
+  assert.notEqual(s1, s0);
+  assert.equal(s1.events, s0.events);
+  assert.equal(s1.reads, s0.reads);
+  assert.equal(s1.counters, s0.counters);
+  assert.equal(s1.beats, s0.beats);
+  assert.equal(s1.epoch, s0.epoch);
+});
+
+test("a stale Board does not roll a flight back to an older ctx_seq", () => {
+  const s0 = fold(initialState("shared", FLIGHTS), storyEvents());  // version 5, F56 cancelled at ctx_seq 5
+  const old = [{ ...FLIGHTS[1], status: "scheduled", ctx_seq: 2 }, { ...FLIGHTS[2], status: "scheduled", ctx_seq: 0 }];
+  const s1 = applyEvent(s0, { type: "Board", flights: old, read_at_seq: 3 });
+  assert.equal(s1.flights.F56.status, "cancelled");
+  assert.equal(s1.flights.F56.ctx_seq, 5);
+  assert.equal(s1.flights.F34.ctx_seq, 0, "rows the run has not moved past still take the incoming value");
+});
+
+test("a current Board wins even when its ctx_seq is lower, as after a reset", () => {
+  const s0 = fold(initialState("shared", FLIGHTS), storyEvents());
+  const s1 = applyEvent(s0, { type: "Admin", result: "reset", epoch: 2, mode: "shared", ts: base.ts });
+  const s2 = applyEvent(s1, { type: "Board", flights: FLIGHTS, read_at_seq: 0 });
+  assert.equal(s2.flights.F56.status, "scheduled");
+  assert.equal(s2.flights.F56.ctx_seq, 0);
+});
+
+test("the module exports exactly initialState and applyEvent", async () => {
+  const mod = await import("../../ui/state.js");
+  assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState"]);
+});
