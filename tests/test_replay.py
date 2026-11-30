@@ -264,10 +264,16 @@ async def test_escalated_passenger_drops_out_of_missed_connections(ctx):
 async def test_ui_is_served_at_root(service):
     r = await service.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    # The page only talks to endpoints that exist on this service.
-    for path in ("/events?replay=1", "/admin/stats", "/flights", "/admin/reset", "/admin/mode",
+    assert "/ui/app.js" in r.text and "/ui/styles.css" in r.text
+    # The page's script only talks to endpoints that exist on this service.
+    app_js = await service.get("/ui/app.js")
+    assert app_js.status_code == 200
+    for path in ("/events?replay=1", "/flights", "/admin/reset", "/admin/mode",
                  "/tools/post_fact", "/tools/run_query"):
-        assert path in r.text
+        assert path in app_js.text
+    state_js = await service.get("/ui/state.js")
+    assert state_js.status_code == 200 and state_js.headers["content-type"].startswith("text/javascript")
+    assert (await service.get("/ui/styles.css")).headers["content-type"].startswith("text/css")
 
 
 # ------------------------------------------------------- Relate does the rejecting

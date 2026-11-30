@@ -214,7 +214,7 @@ context_service/           FastAPI: 5 tools, guard, epoch, SSE /events, /metrics
   queries.py               every Cypher statement (reads, validation, guarded writes)
   tools_schema.py          the 5 strict tool definitions, shared with the agents
 agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts)
-ui/index.html              the console (served at /)
+ui/                        the console: index.html (at /), app.js (DOM, live SSE), state.js (pure reducer), styles.css; the rest at /ui/
 docker-compose.yml, docker/  relate image (pinned, checksum-verified) and one Python image for the service and agents
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
 tests/                     replay + negative paths against a real relate serve; mocked-model loop

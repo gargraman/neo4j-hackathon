@@ -1,0 +1,171 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { initialState, applyEvent } from "../../ui/state.js";
+
+const FLIGHTS = [
+  { id: "F12", origin: "AAA", dest: "BBB", status: "delayed", delay_min: 0, seats_free: 10, ctx_seq: 0 },
+  { id: "F56", origin: "BBB", dest: "CCC", status: "scheduled", delay_min: 0, seats_free: 4, ctx_seq: 0 },
+  { id: "F34", origin: "BBB", dest: "CCC", status: "scheduled", delay_min: 0, seats_free: 9, ctx_seq: 0 },
+];
+const base = { epoch: 1, mode: "shared", ts: "2026-01-01T10:00:00+00:00" };
+const fact = (id, seq, by, flight, extra = {}) => ({
+  ...base, type: "Fact", result: "accepted", id, seq, kind: "delay", by, flight, text: `${id} text`, ...extra,
+});
+const decision = (id, seq, by, kind, flight, extra = {}) => ({
+  ...base, type: "Decision", result: "accepted", id, seq, kind, by, flight, text: `${id} text`, ...extra,
+});
+const fold = (s, events) => events.reduce(applyEvent, s);
+const storyEvents = () => [
+  fact("K1", 1, "operator", "F12", { flights_changed: [{ ...FLIGHTS[0], status: "delayed", delay_min: 90, ctx_seq: 1 }] }),
+  fact("K2", 2, "aircraft", "F34"),
+  fact("K3", 3, "aircraft", "F56"),
+  fact("K4", 4, "crew", "F56", { kind: "crew_timeout" }),
+  decision("D1", 5, "crew", "cancel_flight", "F56", {
+    flights_changed: [{ ...FLIGHTS[1], status: "cancelled", ctx_seq: 5 }],
+  }),
+];
+const stale = {
+  ...base, type: "Decision", result: "rejected", id: "D2", kind: "rebook_passenger", by: "passenger",
+  flight: "F56", passenger: "P9", error: "stale_write", base_seq: 3, ctx_seq: 5, enforced_by: "relate",
+  flight_id: "F56", retryable: true,
+};
+
+test("initialState keys flights by id and starts empty", () => {
+  const s = initialState("shared", FLIGHTS);
+  assert.equal(s.mode, "shared");
+  assert.equal(s.epoch, null);
+  assert.equal(s.replay, false);
+  assert.deepEqual(Object.keys(s.flights), ["F12", "F56", "F34"]);
+  assert.deepEqual(s.events, []);
+  assert.deepEqual(s.reads, []);
+  assert.deepEqual(s.counters, { version: 0, accepted: 0, reads: 0, queries: 0, blocked: 0, conflicts: 0 });
+  assert.deepEqual(Object.keys(s.beats), ["delay", "cascade", "crewLimit", "blocked", "rebooked"]);
+  assert.ok(Object.values(s.beats).every((b) => !b));
+});
+
+test("applyEvent folds flights_changed into flights", () => {
+  const s0 = initialState("shared", FLIGHTS);
+  const s1 = applyEvent(s0, decision("D1", 5, "crew", "cancel_flight", "F56", {
+    flights_changed: [{ id: "F56", status: "cancelled", ctx_seq: 5 }],
+  }));
+  assert.equal(s1.flights.F56.status, "cancelled");
+  assert.equal(s1.flights.F56.ctx_seq, 5);
+  assert.equal(s0.flights.F56.status, "scheduled", "input state is not mutated");
+  assert.equal(s1.flights.F12, s0.flights.F12, "untouched flights are shared, not cloned");
+});
+
+test("applyEvent returns a new top-level object and does not mutate its input", () => {
+  const s0 = initialState("shared", FLIGHTS);
+  const s1 = applyEvent(s0, fact("K1", 1, "operator", "F12"));
+  assert.notEqual(s1, s0);
+  assert.notEqual(s1.events, s0.events);
+  assert.equal(s0.events.length, 0);
+  assert.equal(s1.events.length, 1);
+});
+
+test("Read events go to reads, not events", () => {
+  const s = applyEvent(initialState("shared", FLIGHTS), {
+    ...base, type: "Read", result: "read", tool: "get_context", by: "crew", read_at_seq: 3,
+    query: null, args: { flight_id: "F56" }, rows: 2,
+  });
+  assert.equal(s.events.length, 0);
+  assert.equal(s.reads.length, 1);
+  assert.equal(s.counters.reads, 1);
+  assert.equal(s.counters.queries, 0);
+});
+
+test("run_query reads also count as queries", () => {
+  const read = (tool) => ({ ...base, type: "Read", result: "read", tool, by: "crew", read_at_seq: 3, query: "cascade", args: {}, rows: 1 });
+  const s = fold(initialState("shared", FLIGHTS), [read("run_query"), read("changes_since"), read("run_query")]);
+  assert.equal(s.counters.reads, 3);
+  assert.equal(s.counters.queries, 2);
+  assert.equal(s.reads.length, 3);
+});
+
+test("counters: version is the max seq, accepted counts accepted writes, conflicts count conflicting decisions", () => {
+  const s = fold(initialState("baseline", FLIGHTS), [
+    ...storyEvents().map((e) => ({ ...e, mode: "baseline" })),
+    { ...decision("D2", 6, "passenger", "rebook_passenger", "F56", { passenger: "P9", conflict: true }), mode: "baseline" },
+  ]);
+  assert.equal(s.counters.version, 6);
+  assert.equal(s.counters.accepted, 6);
+  assert.equal(s.counters.conflicts, 1);
+  assert.equal(s.counters.blocked, 0);
+});
+
+test("stale rejection lights the blocked beat", () => {
+  const s = fold(initialState("shared", FLIGHTS), [...storyEvents(), stale]);
+  assert.ok(s.beats.blocked);
+  assert.equal(s.beats.blocked.id, "D2");
+  assert.equal(s.counters.blocked, 1);
+  assert.equal(s.counters.accepted, 5);
+  assert.equal(s.counters.version, 5, "a rejection has no seq and does not move the version");
+  assert.equal(s.events.length, 6);
+});
+
+test("a rejection that is not stale does not count as blocked", () => {
+  const other = { ...stale, error: "flight_unavailable", enforced_by: undefined, base_seq: undefined, ctx_seq: undefined };
+  const s = applyEvent(initialState("shared", FLIGHTS), other);
+  assert.equal(s.counters.blocked, 0);
+  assert.equal(s.beats.blocked, null);
+});
+
+test("story beats light up from the shared run", () => {
+  const s = fold(initialState("shared", FLIGHTS), storyEvents());
+  assert.equal(s.beats.delay.id, "K1");
+  assert.deepEqual(s.beats.cascade.map((e) => e.id), ["K2", "K3"]);
+  assert.equal(s.beats.crewLimit.id, "D1");
+  assert.equal(s.beats.blocked, null);
+  assert.equal(s.beats.rebooked, null);
+  const s2 = fold(s, [stale, decision("D3", 7, "passenger", "rebook_passenger", "F34", { passenger: "P1" })]);
+  assert.equal(s2.beats.blocked.id, "D2");
+  assert.equal(s2.beats.rebooked.id, "D3");
+});
+
+test("in a baseline run the blocked beat is the conflicting decision", () => {
+  const events = [
+    ...storyEvents(),
+    decision("D2", 6, "passenger", "rebook_passenger", "F56", { passenger: "P9", conflict: true }),
+  ].map((e) => ({ ...e, mode: "baseline" }));
+  const s = fold(initialState("baseline", FLIGHTS), events);
+  assert.equal(s.beats.blocked.id, "D2");
+  assert.equal(s.beats.blocked.conflict, true);
+});
+
+test("a conflicting rebook of Priya does not light the rebooked beat", () => {
+  const s = applyEvent(initialState("shared", FLIGHTS),
+    decision("D3", 7, "passenger", "rebook_passenger", "F34", { passenger: "P1", conflict: true }));
+  assert.equal(s.beats.rebooked, null);
+});
+
+test("events from another epoch are ignored once the epoch is known", () => {
+  const s0 = applyEvent(initialState("shared", FLIGHTS), fact("K1", 1, "operator", "F12"));
+  assert.equal(s0.epoch, 1);
+  const s1 = applyEvent(s0, { ...fact("K9", 9, "aircraft", "F34"), epoch: 7 });
+  assert.equal(s1.events.length, 1);
+  assert.equal(s1.counters.version, 1);
+});
+
+test("Admin mode event switches mode without touching the run", () => {
+  const s0 = applyEvent(initialState("shared", FLIGHTS), fact("K1", 1, "operator", "F12"));
+  const s1 = applyEvent(s0, { type: "Admin", result: "mode", epoch: 1, mode: "baseline", ts: base.ts });
+  assert.equal(s1.mode, "baseline");
+  assert.equal(s1.events.length, 1);
+});
+
+test("Admin reset clears the run", () => {
+  const s0 = fold(initialState("shared", FLIGHTS), [...storyEvents(), stale,
+    { ...base, type: "Read", result: "read", tool: "run_query", by: "crew", read_at_seq: 3, query: "cascade", args: {}, rows: 1 }]);
+  assert.ok(s0.events.length > 0 && s0.reads.length > 0);
+  const s1 = applyEvent(s0, { type: "Admin", result: "reset", epoch: 2, mode: "shared", ts: base.ts });
+  assert.equal(s1.epoch, 2);
+  assert.deepEqual(s1.events, []);
+  assert.deepEqual(s1.reads, []);
+  assert.deepEqual(s1.counters, { version: 0, accepted: 0, reads: 0, queries: 0, blocked: 0, conflicts: 0 });
+  assert.ok(Object.values(s1.beats).every((b) => !b));
+  // Events of the new epoch are accepted, those of the old one are not.
+  const s2 = applyEvent(s1, { ...fact("K1", 1, "operator", "F12"), epoch: 2 });
+  assert.equal(s2.events.length, 1);
+  const s3 = applyEvent(s2, fact("K7", 7, "aircraft", "F34"));
+  assert.equal(s3.events.length, 1);
+});

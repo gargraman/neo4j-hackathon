@@ -19,13 +19,15 @@ from typing import Any
 
 from fastapi import Body, FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 
 from context_service import queries as Q
 from context_service.relate_client import RelateClient, RelateError
 from context_service.tools_schema import AGENT_IDS, DECISION_KINDS, FACT_KINDS
 
-UI_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "index.html")
+UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
+UI_FILE = os.path.join(UI_DIR, "index.html")
 MAX_TEXT = 200  # the prompt asks for 120; the service tolerates a little more
 
 
@@ -462,6 +464,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     @app.get("/", include_in_schema=False)
     async def ui():
         return FileResponse(UI_FILE, media_type="text/html")
+
+    app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
 
     @app.get("/healthz")
     async def healthz():
