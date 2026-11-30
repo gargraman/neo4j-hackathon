@@ -1,0 +1,436 @@
+{
+  "uid": "opsroom",
+  "title": "Ops Room",
+  "tags": [
+    "opsroom"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Outdated writes blocked, by agent",
+      "description": "Writes the store rejected because the agent's read was stale. PromQL: sum by (agent) (opsroom_stale_writes_rejected_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (agent) (opsroom_stale_writes_rejected_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Conflicting actions, by mode",
+      "description": "Conflicting actions written. Shared mode should stay at 0. PromQL: sum by (mode) (opsroom_conflicting_actions_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (mode) (opsroom_conflicting_actions_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Reads, by agent and query",
+      "description": "Context reads per agent and named query. PromQL: sum by (agent, query) (opsroom_reads_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (agent, query) (opsroom_reads_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Read to write lag (average seqs behind)",
+      "description": "How many sequence numbers behind an agent was when it wrote. PromQL: sum by (agent) (opsroom_context_lag_seq_sum) / sum by (agent) (opsroom_context_lag_seq_count)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (agent) (opsroom_context_lag_seq_sum) / sum by (agent) (opsroom_context_lag_seq_count)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Tool latency p50, by tool",
+      "description": "Median context service tool latency, since the service started. PromQL: histogram_quantile(0.5, sum by (le, tool) (opsroom_tool_latency_seconds_bucket))",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le, tool) (opsroom_tool_latency_seconds_bucket))",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Tool latency p95, by tool",
+      "description": "95th percentile context service tool latency, since the service started. PromQL: histogram_quantile(0.95, sum by (le, tool) (opsroom_tool_latency_seconds_bucket))",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (opsroom_tool_latency_seconds_bucket))",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Relate time p95 (ms), by query",
+      "description": "95th percentile Relate elapsed_ms per statement. PromQL: histogram_quantile(0.95, sum by (le, query) (opsroom_relate_query_ms_bucket))",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, query) (opsroom_relate_query_ms_bucket))",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Agent turns, by role",
+      "description": "Model turns started by each agent. PromQL: sum by (role) (opsroom_agent_turns_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role) (opsroom_agent_turns_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Agent tool calls, by outcome",
+      "description": "Tool calls the models made, split by outcome. PromQL: sum by (role, outcome) (opsroom_agent_tool_calls_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role, outcome) (opsroom_agent_tool_calls_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Agent tokens, by role and type",
+      "description": "Model tokens used. PromQL: sum by (role, type) (opsroom_agent_tokens_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role, type) (opsroom_agent_tokens_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "End-of-turn nudges, by role",
+      "description": "Follow-up prompts after the end-of-turn check found missed connections. PromQL: sum by (role) (opsroom_agent_nudges_total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "opsroom-prom"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role) (opsroom_agent_nudges_total)",
+          "legendFormat": "{{__auto}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "opsroom-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    }
+  ]
+}

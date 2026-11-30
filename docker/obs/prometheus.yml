@@ -1,0 +1,17 @@
+# Scrapes the context service and the three agents. Compose-only (obs profile).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: context
+    static_configs:
+      - targets: ["context:8000"]
+  - job_name: agents
+    static_configs:
+      - targets: ["agent-aircraft:9100"]
+        labels: { role: aircraft }
+      - targets: ["agent-crew:9100"]
+        labels: { role: crew }
+      - targets: ["agent-passenger:9100"]
+        labels: { role: passenger }

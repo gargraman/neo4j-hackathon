@@ -2,6 +2,10 @@
 #   cp .env.example .env    # set LLM_API_KEY and LLM_MODEL (RELATE_PW defaults to "demo")
 #   docker compose up --build
 #   open http://127.0.0.1:8000/
+# Optional observability (Prometheus, Grafana, self-hosted Langfuse), Compose only:
+#   docker compose --profile obs up --build
+#   Grafana http://127.0.0.1:3001   Langfuse http://127.0.0.1:3000   Prometheus http://127.0.0.1:9090
+#   Uncomment the two LANGFUSE_INIT_PROJECT_* keys in .env so the agents get the Langfuse keys.
 # Every `up` serves a fresh copy of the seeded store. Ports are published on 127.0.0.1 only.
 name: opsroom
 
@@ -16,12 +20,46 @@ x-agent: &agent
 
 x-agent-env: &agent-env
   CONTEXT_URL: http://context:8000
-  LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
-  LLM_MODEL: ${LLM_MODEL:?set LLM_MODEL in .env}
+  # Empty LLM_API_KEY or LLM_MODEL makes the agents idle instead of failing.
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-}
   LLM_TEMPERATURE: ${LLM_TEMPERATURE:-}
   LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
   POLL_SECONDS: ${POLL_SECONDS:-2}
   SETTLE_SECONDS: ${SETTLE_SECONDS:-3}
+  METRICS_PORT: "9100"
+  # Tracing is off unless both keys are set; the agent probes the host each turn until it answers.
+  LANGFUSE_HOST: http://langfuse-web:3000
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+
+# Shared by the Langfuse web and worker containers. Demo-only defaults: local use only.
+x-langfuse-env: &langfuse-env
+  DATABASE_URL: postgresql://postgres:${LANGFUSE_PG_PASSWORD:-langfuse-demo}@langfuse-postgres:5432/postgres
+  SALT: ${LANGFUSE_SALT:-opsroom-demo-salt-change-me}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-6f7073726f6f6d2d64656d6f2d656e632d6b65792d6e6f742d7365637265742d}
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:-clickhouse-demo}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: ${LANGFUSE_REDIS_AUTH:-redis-demo}
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-minio-demo-secret}
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+
+x-langfuse-depends: &langfuse-depends
+  langfuse-postgres: { condition: service_healthy }
+  langfuse-clickhouse: { condition: service_healthy }
+  langfuse-redis: { condition: service_healthy }
+  langfuse-minio: { condition: service_healthy }
 
 services:
   relate:
@@ -70,3 +108,121 @@ services:
       <<: *agent-env
       ROLE: passenger
       DEMO_STAGGER_SECONDS: ${DEMO_STAGGER_SECONDS:-10}
+
+  # ---------------------------------------------------------------- obs profile
+  # Opt-in: `docker compose --profile obs up`. Nothing below starts by default.
+  prometheus:
+    profiles: [obs]
+    image: prom/prometheus:v3.5.0
+    init: true
+    volumes:
+      - ./docker/obs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    profiles: [obs]
+    image: grafana/grafana:12.1.1
+    init: true
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/opsroom.json
+    volumes:
+      - ./docker/obs/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/obs/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    depends_on: [prometheus]
+
+  langfuse-web:
+    profiles: [obs]
+    image: langfuse/langfuse:3.227.1
+    init: true
+    depends_on: *langfuse-depends
+    ports:
+      - "127.0.0.1:${LANGFUSE_PORT:-3000}:3000"
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_URL: http://127.0.0.1:${LANGFUSE_PORT:-3000}
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-opsroom-demo-nextauth-secret}
+      HOSTNAME: 0.0.0.0
+      LANGFUSE_INIT_ORG_ID: ${LANGFUSE_INIT_ORG_ID:-opsroom}
+      LANGFUSE_INIT_ORG_NAME: Ops Room
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-opsroom}
+      LANGFUSE_INIT_PROJECT_NAME: Ops Room
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-pk-lf-opsroom-demo}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-sk-lf-opsroom-demo}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-demo@opsroom.local}
+      LANGFUSE_INIT_USER_NAME: Demo
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-opsroom-demo}
+
+  langfuse-worker:
+    profiles: [obs]
+    image: langfuse/langfuse-worker:3.227.1
+    init: true
+    depends_on: *langfuse-depends
+    environment:
+      <<: *langfuse-env
+
+  langfuse-postgres:
+    profiles: [obs]
+    image: postgres:17.6-alpine3.22
+    init: true
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LANGFUSE_PG_PASSWORD:-langfuse-demo}
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-clickhouse:
+    profiles: [obs]
+    image: clickhouse/clickhouse-server:25.8.9.20-alpine
+    init: true
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:-clickhouse-demo}
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-redis:
+    profiles: [obs]
+    image: redis:7.4.5-alpine
+    init: true
+    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_AUTH:-redis-demo}", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping 2>/dev/null | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${LANGFUSE_REDIS_AUTH:-redis-demo}
+
+  # MinIO's own image is no longer published to Docker Hub with versioned tags, so this
+  # is the last pinned build from the Bitnami archive. Demo object store, never published.
+  langfuse-minio:
+    profiles: [obs]
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+    init: true
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:-minio-demo-secret}
+      MINIO_DEFAULT_BUCKETS: langfuse
+      MINIO_DATA_DIR: /bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
