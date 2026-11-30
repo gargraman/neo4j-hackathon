@@ -507,6 +507,8 @@
   }
 
   function addEvent(e) {
+    // Read events are for the console split, which will render them. This view skips them.
+    if (e.type === "Read") return;
     const key = `${e.epoch}|${e.ts}|${e.id}|${e.result}`;
     if (S.seen.has(key)) return;
     S.seen.add(key);
