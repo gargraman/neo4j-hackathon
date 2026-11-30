@@ -14,11 +14,19 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Mapping
 
 import httpx
 
 from agents.llm import HARNESS_HEADERS, ModelClient, ToolExecutor
+from agents.metrics import TURNS, serve_from_env
 from agents.roles import cares_about, render, system_prompt
+from agents.tracing import tracer_from_env
+
+
+def llm_configured(env: Mapping[str, str]) -> bool:
+    """True when both LLM_API_KEY and LLM_MODEL are non-empty."""
+    return bool(env.get("LLM_API_KEY", "").strip() and env.get("LLM_MODEL", "").strip())
 
 
 def main() -> None:
@@ -31,8 +39,15 @@ def main() -> None:
     poll = float(os.environ.get("POLL_SECONDS", "2"))
     settle = float(os.environ.get("SETTLE_SECONDS", "3"))
 
+    serve_from_env()
+    if not llm_configured(os.environ):
+        log.info("no LLM key: agent idle; console replay still works")
+        while True:
+            time.sleep(60)
+
     executor = ToolExecutor(context_url, role)
     model = ModelClient()
+    tracer = tracer_from_env()
     prompt = system_prompt(role)
     last_seq, epoch = 0, None
     log.info("started; polling %s every %.0fs", context_url, poll)
@@ -68,7 +83,10 @@ def main() -> None:
                 everything = executor.http.post("/tools/changes_since", json={"since_seq": 0}, headers=HARNESS_HEADERS).json()
                 seen = [c for c in everything.get("changes", []) if c.get("by") != role
                         and c.get("seq", 0) <= res["latest_seq"]]
-                n = model.run_model_with_tools(prompt, render(seen, res["latest_seq"]), executor, epoch)
+                TURNS.labels(role).inc()
+                n = model.run_model_with_tools(prompt, render(seen, res["latest_seq"]), executor, epoch,
+                                               role=role, mode=res.get("mode"),
+                                               latest_seq=res["latest_seq"], tracer=tracer)
                 log.info("turn done, %d tool calls", n)
             last_seq = res["latest_seq"]
         except httpx.HTTPError as e:

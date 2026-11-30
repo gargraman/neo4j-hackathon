@@ -107,3 +107,80 @@ def test_only_the_harness_check_is_tagged_as_harness_read():
     ex.call("run_query", {"name": "alternatives", "passenger_id": "P9"})
     assert ex.followup() is None
     assert seen == [None, HARNESS_HEADERS["X-Read-Source"]]
+
+
+class FakeTrace:
+    def __init__(self):
+        self.generations, self.tools, self.events = [], [], []
+
+    def generation(self, model, input, output, usage):
+        self.generations.append((model, usage))
+
+    def tool(self, name, args, result):
+        self.tools.append(name)
+
+    def event(self, name, data):
+        self.events.append(name)
+
+
+class FakeTracer:
+    def __init__(self):
+        self.turns = []
+
+    def turn(self, role, meta):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cm():
+            trace = FakeTrace()
+            self.turns.append((role, meta, trace))
+            yield trace
+        return cm()
+
+
+def _done():
+    return _resp([{"type": "message", "id": "m1", "role": "assistant", "status": "completed",
+                   "content": [{"type": "output_text", "text": "done", "annotations": []}]}])
+
+
+def _scripted(script):
+    requests = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(req.content))
+        return httpx.Response(200, json=script[len(requests) - 1])
+
+    return OpenAI(api_key="test", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_loop_traces_turn_generations_and_tools():
+    from agents.metrics import TOOL_CALLS
+
+    before = TOOL_CALLS.labels("agent", "run_query", "ok")._value.get()
+    client = _scripted([
+        _resp([_fc(1, "run_query", {"name": "cascade", "flight_id": "F12", "passenger_id": None,
+                                    "crew_id": None, "decision_id": None}),
+               _fc(2, "get_context", {"flight_id": "F34"})]),
+        _done()])
+    tracer = FakeTracer()
+    n = ModelClient(client=client, model="m").run_model_with_tools(
+        "sys", "changes", FakeExecutor(), 3, mode="shared", latest_seq=7, tracer=tracer)
+    assert n == 2
+    assert len(tracer.turns) == 1
+    role, meta, trace = tracer.turns[0]
+    assert role == "agent" and meta["role"] == "agent" and meta["mode"] == "shared"
+    assert meta["epoch"] == 3 and meta["latest_seq"] == 7
+    assert len(trace.generations) == 2 and trace.tools == ["run_query", "get_context"]
+    assert TOOL_CALLS.labels("agent", "run_query", "ok")._value.get() == before + 1
+
+
+def test_nudge_is_traced_as_event():
+    client = _scripted([_done(),
+                        _resp([_fc(1, "run_query", {"name": "alternatives", "flight_id": None,
+                                                    "passenger_id": "P1", "crew_id": None,
+                                                    "decision_id": None})]),
+                        _done()])
+    tracer = FakeTracer()
+    ModelClient(client=client, model="m").run_model_with_tools(
+        "sys", "changes", NudgingExecutor(), tracer=tracer)
+    assert tracer.turns[0][2].events == ["end_of_turn_check"]

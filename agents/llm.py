@@ -21,6 +21,8 @@ from typing import Any
 import httpx
 from openai import OpenAI
 
+from agents.metrics import MODEL_SECONDS, NUDGES, TOKENS, TOOL_CALLS
+from agents.tracing import NullTracer, Tracer, TurnTrace
 from context_service.tools_schema import TOOLS
 
 log = logging.getLogger("agent")
@@ -120,17 +122,28 @@ class ModelClient:
         self.extra: dict[str, Any] = {"temperature": float(temp)} if temp else {}
 
     def run_model_with_tools(self, system_prompt: str, user_message: str, executor: ToolExecutor,
-                             epoch: int | None = None) -> int:
-        """Returns the number of tool calls made."""
+                             epoch: int | None = None, *, role: str = "agent", mode: str | None = None,
+                             latest_seq: int | None = None, tracer: Tracer | None = None) -> int:
+        """Returns the number of tool calls made. One tracer turn wraps the whole loop."""
+        meta = {"epoch": epoch, "mode": mode, "latest_seq": latest_seq, "role": role}
+        with (tracer or NullTracer()).turn(role, meta) as trace:
+            return self._run(system_prompt, user_message, executor, epoch, role, trace)
+
+    def _run(self, system_prompt: str, user_message: str, executor: ToolExecutor,
+             epoch: int | None, role: str, trace: TurnTrace) -> int:
         executor.new_turn(epoch)
         items: list[Any] = [{"role": "user", "content": user_message}]
         calls, rounds, budget = 0, 0, MAX_ROUNDS
         while rounds < budget:
             rounds += 1
+            started = time.monotonic()
             resp = self.client.responses.create(
                 model=self.model, instructions=system_prompt, input=items, tools=TOOLS,
                 store=False, **self.extra,
             )
+            MODEL_SECONDS.labels(role).observe(time.monotonic() - started)
+            usage = _record_usage(role, getattr(resp, "usage", None))
+            trace.generation(self.model, list(items), _dump_output(resp), usage)
             fn_calls = [o for o in resp.output if o.type == "function_call"]
             if not fn_calls:
                 text = (resp.output_text or "").strip()
@@ -139,6 +152,8 @@ class ModelClient:
                 follow = getattr(executor, "followup", lambda: None)()
                 if not follow:
                     return calls
+                NUDGES.labels(role).inc()
+                trace.event("end_of_turn_check", {"message": follow})
                 items.extend(o.model_dump(exclude_none=True) for o in resp.output)
                 items.append({"role": "user", "content": follow})
                 budget = rounds + NUDGE_ROUNDS
@@ -147,11 +162,16 @@ class ModelClient:
             items.extend(o.model_dump(exclude_none=True) for o in resp.output)
             for fc in fn_calls:
                 calls += 1
+                args: dict[str, Any] = {}
                 try:
                     args = json.loads(fc.arguments or "{}")
                     result = executor.call(fc.name, args)
                 except (json.JSONDecodeError, httpx.HTTPError) as e:
                     result = {"error": {"code": "client_error", "retryable": True, "hint": str(e)}}
+                err = result.get("error") if isinstance(result, dict) else None
+                outcome = (err.get("code") if isinstance(err, dict) else None) or "ok"
+                TOOL_CALLS.labels(role, fc.name, outcome).inc()
+                trace.tool(fc.name, args, result)
                 items.append({"type": "function_call_output", "call_id": fc.call_id,
                               "output": json.dumps(result, default=str)})
             if executor.stop_turn:
@@ -160,3 +180,25 @@ class ModelClient:
                 return calls
         log.warning("stopped after %d rounds", rounds)
         return calls
+
+
+def _record_usage(role: str, usage: Any) -> dict[str, int] | None:
+    """Token counts from a response, read defensively (test fakes carry no usage)."""
+    if usage is None:
+        return None
+    inp, out = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+    details: dict[str, int] = {}
+    for kind, n in (("input", inp), ("output", out)):
+        if isinstance(n, int):
+            TOKENS.labels(role, kind).inc(n)
+            details[kind] = n
+    if details:
+        details["total"] = sum(details.values())
+    return details or None
+
+
+def _dump_output(resp: Any) -> Any:
+    try:
+        return [o.model_dump(exclude_none=True) for o in resp.output]
+    except Exception:
+        return None
