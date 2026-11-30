@@ -2,8 +2,10 @@
 // render(s) draws the console from a State. connect(), run(), reset() and setMode() talk to the service.
 // Two views read the same state: Story (default, plain words) and Technical (ids, versions, Cypher).
 // Elements marked data-tech show only in Technical view, data-story only in Story view; CSS does the hiding.
-import { initialState, applyEvent } from "./state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory } from "./copy.js";
+// Technical view adds read chips placed by graph version, the Cypher behind each named query (GET /queries,
+// fetched once, lazily) and the guard clause on rejection and conflict cards.
+import { initialState, applyEvent, readBands } from "./state.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -22,6 +24,7 @@ const ui = { busy: false, whyId: null, whyFacts: [], lastEventAt: 0, rebuild: tr
 let seen = new Set();                // events already applied, so a replayed one is not applied twice
 let flightVer = {};                  // ctx_seq per flight at the last render, to flash the rows that changed
 let drawn = [];                      // the events the timeline shows, so a render only appends the new ones
+let drawnReads = [];                 // the reads the timeline shows as chips, likewise
 
 // ----------------------------------------------------------- storage, view
 const store = {
@@ -38,9 +41,19 @@ function setView(v) {
   view = v;
   document.body.dataset.view = v;
   store.set("opsroom-view", v);
+  $("viewStory").setAttribute("aria-pressed", String(v === "story"));
+  $("viewTech").setAttribute("aria-pressed", String(v === "technical"));
 }
 setView(view);
 addEventListener("hashchange", () => { const v = viewFromUrl(); if (v !== view) { setView(v); render(S); } });
+function pickView(v) {
+  if (v === view) return;
+  // A #view= in the address would win on reload, so keep it in step with the switch.
+  if (hashParam("view")) history.replaceState(null, "", location.hash.replace(/([#&]view=)[^&]+/, `$1${v}`));
+  setView(v); closeQuery(); render(S);
+}
+$("viewStory").onclick = () => pickView("story");
+$("viewTech").onclick = () => pickView("technical");
 
 // ------------------------------------------------------------------ theme
 const root = document.documentElement;
@@ -91,6 +104,8 @@ function withTerm(text, phrase, key) {
 }
 
 function buildStatic() {
+  const how = $("how");
+  for (const t of HOW_IT_WORKS) how.appendChild(el("li", "step", t));
   for (const slot of document.querySelectorAll(".term-slot")) slot.replaceWith(term(slot.textContent, slot.dataset.term));
   const head = $("tlHead");
   for (const id of LANES) {
@@ -111,6 +126,7 @@ function render(s) {
   renderStats(s);
   if (seeded) renderFlights(s);
   renderTimeline(s);
+  fillGuards();
   renderStory(s);
   renderNarrator(s);
   $("runBtn").disabled = $("runBtn2").disabled = ui.busy || s.replay;
@@ -128,6 +144,7 @@ function renderStats(s) {
   $("sSeq").textContent = c.version; $("sAcc").textContent = c.accepted;
   $("sRej").textContent = c.blocked; $("sCon").textContent = c.conflicts;
   $("sConBox").classList.toggle("bad", c.conflicts > 0);
+  $("sReads").textContent = c.reads; $("sQueries").textContent = c.queries;
 }
 
 const hhmm = (iso) => (iso || "").slice(11, 16);
@@ -169,6 +186,7 @@ function renderFlights(s) {
     if (f.status === "cancelled") badge.classList.add("cancelled");
     techSt.appendChild(badge);
     const ver = tech(el("td", "num mono muted", String(f.ctx_seq)));
+    ver.title = "goes up every time an agent writes about this flight";
     tr.append(fl, route, dep, st, seats, techSt, ver);
     tb.appendChild(tr);
   }
@@ -203,39 +221,40 @@ function cardFor(e, s, isNew) {
   sc.append(head, el("div", "body", t.body));
   card.appendChild(sc);
 
-  // Technical: ids, kinds, versions and the guard's reason.
+  // Technical: ids, kinds, versions and, for a rejection or a conflict, the guard as Relate evaluated it.
   const tc = tech(el("div", "tech-card"));
-  if (rejected || e.conflict) {
-    tc.appendChild(el("div", "flag", rejected ? (e.error === "stale_write" ? "Rejected: stale write" : `Rejected: ${e.error || "error"}`) : "Conflict"));
-  }
+  const stale = rejected && e.error === "stale_write";
+  if (rejected) tc.appendChild(el("div", "flag", stale || e.error === "flight_unavailable" ? "Rejected by Relate (nothing written)" : "Rejected (nothing written)"));
+  else if (e.conflict) tc.appendChild(el("div", "flag", "Conflict"));
   const top = el("div", "top");
   top.append(el("span", "id", e.id || ""), el("span", "kind", KIND[e.kind] || e.kind || ""));
   if (e.flight) top.appendChild(el("span", "fl", e.flight));
   tc.appendChild(top);
   if (e.text) tc.appendChild(el("div", "txt", e.text));
-  if (rejected && e.error === "stale_write") {
+  const f = e.flight_id || e.flight;
+  if (stale) {
     const cause = s.events.find((x) => x.result === "accepted" && x.seq === e.ctx_seq);
     const r = el("div", "reason");
-    r.append(`Read at seq ${e.base_seq}, but ${e.flight_id || e.flight} changed at seq ${e.ctx_seq}`);
+    r.append(`Based on graph version ${e.base_seq} · ${f} changed at version ${e.ctx_seq}`);
     if (cause) r.append(" by ", causeLink(cause));
-    r.append(". Nothing was written.");
-    tc.appendChild(r);
-  } else if (rejected && e.hint) {
-    tc.appendChild(el("div", "reason", e.hint));
-  }
-  if (e.conflict) {
-    const cancel = s.events.find((x) => x.result === "accepted" && x.kind === "cancel_flight" && x.flight === e.flight);
+    tc.append(r, guardBox(e));
+  } else if (rejected) {
+    tc.appendChild(el("div", "reason", techReason(e)));
+  } else if (e.conflict) {
+    const cancel = s.events.find((x) => x.result === "accepted" && x.kind === "cancel_flight" && x.flight === e.flight && x.seq < e.seq);
     const r = el("div", "reason");
-    if (cancel) r.append(`${e.flight} was already cancelled at seq ${cancel.seq} by `, causeLink(cancel), ". The guard is off, so the write went through.");
-    else r.append(`${e.flight} was already cancelled or full when this was written. The guard is off, so it went through.`);
-    tc.appendChild(r);
+    if (cancel) r.append(`${f} was already cancelled at version ${cancel.seq} by `, causeLink(cancel), ".");
+    else r.append(`${f} was already cancelled or full when this was written.`);
+    if (e.mode !== "baseline") r.append(" The guard passed: the write was based on the latest version of the flight.");
+    // The event has no ctx_seq of its own: the flight's version before this write is its last write's seq.
+    tc.append(r, guardBox({ ...e, ctx_seq: flightVersionBefore(e, s) }));
   }
   card.appendChild(tc);
 
   const foot = el("div", "foot");
   if (e.based_on && e.based_on.length) {
     const chips = tech(el("span", "chips"));
-    chips.append("based on ");
+    chips.append(term("based on", "based_on"), " ");
     for (const k of e.based_on) {
       const c = el("button", "chip", k); c.type = "button"; c.title = `Highlight ${k}`;
       c.onmouseenter = c.onfocus = () => mark(k, "hl", true);
@@ -262,31 +281,213 @@ function rowFor(e, s, isNew) {
   const g = el("div", "gutter mono" + (x ? " x" : ""));
   g.append(story(el("span", "pip")), tech(el("span", "", x ? "×" : String(e.seq))));
   g.title = x ? "Refused: nothing was saved" : `Version ${e.seq}`;
+  if (!x && Number.isInteger(e.seq)) row.dataset.seq = String(e.seq);
   row.appendChild(g);
   const lane = Math.max(0, LANES.indexOf(e.by));
   for (let i = 0; i < 4; i++) row.appendChild(i === lane ? cardFor(e, s, isNew) : el("div"));
   return row;
 }
 
-// Within a run the timeline only grows, so only new rows are added: hover and keyboard focus survive.
-// A reset (the events start over) or a Board event rebuilds it.
+// Within a run the timeline only grows, so only new rows and chips are added: hover and keyboard focus survive.
+// A reset (the events or reads start over) or a Board event rebuilds it.
+const isPrefix = (seen, now) => seen.length <= now.length && (seen.length === 0 || now[seen.length - 1] === seen[seen.length - 1]);
 function renderTimeline(s) {
   const body = $("tlBody"), rows = $("rows");
   const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
-  const n = drawn.length;
-  const grows = n <= s.events.length && (n === 0 || s.events[n - 1] === drawn[n - 1]);
-  const rebuild = ui.rebuild || !grows;
+  const rebuild = ui.rebuild || !isPrefix(drawn, s.events) || !isPrefix(drawnReads, s.reads);
   if (rebuild) {
     rows.innerHTML = '<div class="lanes-bg" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div></div>';
-    drawn = [];
+    drawn = []; drawnReads = [];
   }
   for (let i = drawn.length; i < s.events.length; i++) rows.appendChild(rowFor(s.events[i], s, !rebuild));
   drawn = s.events;
+  if (rebuild) drawAllBands(s);
+  else for (let i = drawnReads.length; i < s.reads.length; i++) addRead(s.reads[i]);
+  drawnReads = s.reads;
   ui.rebuild = false;
   $("empty").hidden = s.events.length > 0;
+  $("how").dataset.state = s.events.length ? "run" : "empty";
   if (atBottom) body.scrollTop = body.scrollHeight;
   for (const k of ui.whyFacts) mark(k, "hl", true);
 }
+
+// ------------------------------------------------------------- read bands
+// A read at graph version N sits in a band between row N and the next row with a higher version, in the
+// reading agent's lane. Live, a read joins the band just above where it lands, or starts a new one, so a
+// write that lands between two reads of the same version stays between them. A rebuild groups by readBands.
+function bandSlot(n) {
+  const rows = $("rows");
+  const next = [...rows.children].find((c) => c.dataset.seq !== undefined && Number(c.dataset.seq) > n) || null;
+  const prev = next ? next.previousElementSibling : rows.lastElementChild;
+  return { next, band: prev && prev.dataset.band === String(n) ? prev : null };
+}
+function newBand(n) {
+  const band = tech(el("div", "row band"));
+  band.dataset.band = String(n);
+  const g = el("div", "gutter mono", "");
+  g.title = `Reads of graph version ${n}`;
+  band.appendChild(g);
+  for (const id of LANES) { const cell = el("div", "reads"); cell.dataset.agent = id; cell._reads = []; band.appendChild(cell); }
+  return band;
+}
+function placeBand(n) {
+  const { next, band } = bandSlot(n);
+  if (band) return band;
+  const b = newBand(n);
+  $("rows").insertBefore(b, next);
+  return b;
+}
+function laneCell(band, agent) { return band.querySelector(`.reads[data-agent="${CSS.escape(agent)}"]`); }
+function addRead(r) {
+  if (!Number.isInteger(r.read_at_seq)) return;
+  const cell = laneCell(placeBand(r.read_at_seq), r.by);
+  if (!cell) return;
+  cell._reads.push(r);
+  drawCell(cell);
+}
+function drawAllBands(s) {
+  const bands = readBands(s);
+  const versions = [...new Set(Object.values(bands).flatMap((b) => Object.keys(b).map(Number)))].sort((a, b) => a - b);
+  for (const n of versions) {
+    const band = placeBand(n);
+    for (const [agent, byV] of Object.entries(bands)) {
+      const cell = byV[n] && laneCell(band, agent);
+      if (cell) { cell._reads.push(...byV[n]); drawCell(cell); }
+    }
+  }
+}
+// More than two reads in one lane of one band collapse to "N reads" until opened.
+function drawCell(cell) {
+  const rs = cell._reads, open = cell.dataset.open === "1";
+  cell.textContent = "";
+  if (rs.length > 2 && !open) {
+    const more = el("button", "chip read more", `${rs.length} reads`); more.type = "button";
+    more.title = "Show each read";
+    more.setAttribute("aria-expanded", "false");
+    more.onclick = () => { cell.dataset.open = "1"; drawCell(cell); const c = cell.querySelector(".chip"); if (c) c.focus(); };
+    cell.appendChild(more);
+    return;
+  }
+  for (const r of rs) {
+    const c = el("button", "chip read", readChip(r)); c.type = "button";
+    c.title = r.tool === "run_query" ? `Show the Cypher of ${r.query}` : `About ${r.tool}`;
+    c.onclick = (ev) => { ev.stopPropagation(); toggleQuery(r, c); };
+    cell.appendChild(c);
+  }
+  if (rs.length > 2) {
+    const less = el("button", "chip read more", "Fewer"); less.type = "button";
+    less.setAttribute("aria-expanded", "true");
+    less.onclick = () => { cell.dataset.open = ""; drawCell(cell); const c = cell.querySelector(".chip"); if (c) c.focus(); };
+    cell.appendChild(less);
+  }
+}
+
+// ---------------------------------------------------------------- queries
+// GET /queries: { named: {name: cypher}, guarded: {kind: cypher} }. Fetched once, the first time the
+// Technical view needs it. A failed fetch is retried at most every 10 s.
+const Q = { data: null, pending: null, error: null, failedAt: 0 };
+function loadQueries() {
+  if (Q.data) return Promise.resolve(Q.data);
+  if (Q.pending) return Q.pending;
+  if (Q.error && Date.now() - Q.failedAt < 10000) return Promise.reject(Q.error);
+  Q.pending = api("/queries")
+    .then((d) => { Q.data = d; Q.error = null; return d; })
+    .catch((err) => { Q.error = err; Q.failedAt = Date.now(); throw err; })
+    .finally(() => { Q.pending = null; });
+  return Q.pending;
+}
+
+// The flight's version just before e: the seq of the last accepted write about that flight.
+function flightVersionBefore(e, s) {
+  let v = 0;
+  for (const x of s.events) if (x.result === "accepted" && x.flight === e.flight && x.seq < e.seq && x.seq > v) v = x.seq;
+  return v;
+}
+
+// A placeholder that fillGuards() turns into: WHERE ... f.ctx_seq <= $base_seq ...  →  5 <= 3  →  false
+function guardBox(e) {
+  const g = el("div", "guard mono");
+  g._event = e;
+  g.textContent = "Loading the guard clause…";
+  return g;
+}
+function fillGuards() {
+  const todo = document.querySelectorAll(".guard:not([data-filled])");
+  if (!todo.length) return;
+  if (!Q.data) {
+    if (view !== "technical") return;  // Story view never shows the clause, so it never asks for it
+    loadQueries().then(fillGuards).catch((err) => {
+      for (const g of document.querySelectorAll(".guard:not([data-filled])")) g.textContent = `Couldn't load the guarded statement: ${err.message}`;
+    });
+    return;
+  }
+  for (const g of todo) drawGuard(g, Q.data.guarded || {});
+}
+function drawGuard(g, guarded) {
+  const e = g._event;
+  const { clause, values, result } = guardLine(e, guarded[e.kind]);
+  g.textContent = "";
+  g.dataset.filled = "1";
+  const code = el("code", "clause");
+  const at = clause.indexOf(GUARD_TERM);
+  if (!clause) code.textContent = `no WHERE clause found in the ${e.kind || "write"} statement`;
+  else if (at < 0) code.textContent = clause;
+  else code.append(clause.slice(0, at), el("mark", result === "true" ? "pass" : "fail", GUARD_TERM), clause.slice(at + GUARD_TERM.length));
+  g.appendChild(code);
+  if (values) g.append(el("span", "arrow", "→"), el("span", "vals", values));
+  if (result === "guard off") {
+    if (values) g.append(el("span", "arrow", "→"), el("span", "res fail", e.ctx_seq <= e.base_seq ? "true" : "false"));
+    g.append(el("span", "arrow", "→"), el("span", "res off", "guard off ($enforce = false): written anyway"));
+  } else {
+    g.append(el("span", "arrow", "→"), el("span", `res ${result === "true" ? "pass" : "fail"}`, result));
+  }
+}
+
+// The Cypher behind a read chip, in one popover.
+let qOpen = null;  // the chip whose popover is open
+function closeQuery() {
+  const p = $("qpop");
+  if (p) p.hidden = true;
+  if (qOpen) { qOpen.setAttribute("aria-expanded", "false"); qOpen = null; }
+}
+function toggleQuery(r, chip) {
+  if (qOpen === chip) { closeQuery(); return; }
+  closeQuery();
+  let p = $("qpop");
+  if (!p) {
+    p = el("div", "qpop"); p.id = "qpop"; p.setAttribute("role", "dialog"); p.hidden = true;
+    p.onclick = (ev) => ev.stopPropagation();
+    document.body.appendChild(p);
+  }
+  qOpen = chip; chip.setAttribute("aria-expanded", "true");
+  const name = r.tool === "run_query" ? r.query : r.tool;
+  p.setAttribute("aria-label", `Cypher of ${name}`);
+  p.textContent = "";
+  const head = el("div", "qhead");
+  const x = el("button", "btn ghost", "Close"); x.type = "button"; x.onclick = () => { const c = qOpen; closeQuery(); if (c) c.focus(); };
+  head.append(el("span", "mono", name), el("span", "muted", `read at graph version ${r.read_at_seq}`), x);
+  const bodyEl = el("div", "qbody", "Loading the query…");
+  p.append(head, bodyEl);
+  p.hidden = false;
+  const rect = chip.getBoundingClientRect();
+  const w = Math.min(560, innerWidth - 32);
+  p.style.width = `${w}px`;
+  p.style.left = `${Math.max(16, Math.min(rect.left, innerWidth - w - 16))}px`;
+  p.style.top = `${Math.min(rect.bottom + 6, innerHeight - 120)}px`;
+  if (r.tool !== "run_query") {
+    bodyEl.textContent = `${r.tool} is one of the five tools, not a named query, so it has no Cypher to show here.`;
+    return;
+  }
+  loadQueries().then((d) => {
+    if (qOpen !== chip) return;
+    const text = (d.named || {})[r.query];
+    bodyEl.textContent = "";
+    if (text) bodyEl.appendChild(el("div", "cypher", text.trim()));
+    else bodyEl.textContent = `No named query called ${r.query}.`;
+  }).catch((err) => { if (qOpen === chip) bodyEl.textContent = `Couldn't load the query text: ${err.message}`; });
+}
+document.addEventListener("click", () => { if (qOpen) closeQuery(); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && qOpen) { const c = qOpen; closeQuery(); c.focus(); } });
 
 function renderNarrator(s) {
   const p = $("narration");
@@ -327,7 +528,7 @@ function renderStory(s) {
   b4t.append(story(el("span", "", rm === "shared" ? "Old information blocked" : "Clash")),
     tech(el("span", "", rm === "shared" ? "Stale write blocked" : "Conflict")));
   if (rm === "shared") {
-    set("b4", blocked && "done", tv ? (blocked ? `${blocked.id} rejected: read at ${blocked.base_seq}, flight at ${blocked.ctx_seq}` : "A rebook based on an old read is rejected")
+    set("b4", blocked && "done", tv ? (blocked ? `${blocked.id} rejected: based on version ${blocked.base_seq}, flight at version ${blocked.ctx_seq}` : "A rebook based on an old read is rejected")
       : (blocked ? `Relate refuses to put ${personOf(blocked)} on ${blocked.flight}` : "A change based on old information is refused"));
   } else {
     set("b4", blocked && "bad", tv ? (blocked ? `${blocked.id}: ${blocked.text}` : "Sam rebooked onto the cancelled flight")
@@ -409,7 +610,7 @@ function renderWhyEmpty() {
   ui.whyFacts = [];
   const box = $("why"); box.textContent = "";
   const p1 = story(el("p", "why-empty")); p1.append("Press ", el("b", "", "Why?"), " on any decision to see the reports it was based on, and who made them.");
-  const p2 = tech(el("p", "why-empty")); p2.append("Pick ", el("b", "", "Why?"), " on any decision to trace it back through the graph to the facts and the agents that reported them.");
+  const p2 = tech(el("p", "why-empty")); p2.append("Pick ", el("b", "", "Why?"), " on any ", term("decision", "decision"), " to trace it back through the graph to the ", term("facts", "fact"), " and the agents that reported them.");
   box.append(p1, p2);
   document.querySelectorAll(".why-btn").forEach((b) => b.setAttribute("aria-pressed", "false"));
   document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
@@ -478,7 +679,11 @@ function onEvent(e) {
   }
   const before = S;
   S = applyEvent(S, e);
-  if (e.type === "Read") return;  // reads change a counter, nothing on screen in Story view
+  if (e.type === "Read") {
+    // A read adds a chip in Technical view and bumps two counters; Story view shows neither.
+    if (S.reads.length !== before.reads.length) { renderStats(S); renderTimeline(S); }
+    return;
+  }
 
   if (e.type === "Admin") {
     if (e.result === "reset") {
@@ -495,7 +700,7 @@ function onEvent(e) {
   ui.lastEventAt = Date.parse(e.ts) || Date.now();
   render(S);
   if (e.result === "rejected" || e.conflict) announce(view === "technical"
-    ? (e.result === "rejected" ? `${e.by} write rejected: ${e.text || e.id}, stale read.` : `Conflict: ${e.text || e.id}.`)
+    ? (e.result === "rejected" ? `${e.by} write rejected: ${e.text || e.id}, ${e.error === "stale_write" ? "outdated read" : e.error || "refused"}.` : `Conflict: ${e.text || e.id}.`)
     : narrate(e, S));
   tickWorking();
   // Deep link for demos: /#why=D2 opens that decision's trace as soon as it is in the stream.

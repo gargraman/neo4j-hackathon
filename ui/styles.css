@@ -160,6 +160,8 @@ h2 .aside { text-transform: none; letter-spacing: 0; font-weight: 500; float: ri
 .stat .v { font: 600 26px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
 .stat .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .stat.bad .v { color: var(--bad); }
+.stats-2 { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.stats-2 .v { font-size: 20px; }
 .modeline { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .modeline b { color: var(--text); font-weight: 600; }
 
@@ -190,7 +192,7 @@ tr.cancelled td:not(.st) { color: var(--faint); text-decoration: line-through; t
 .skel { height: 12px; border-radius: var(--r-sm); background: var(--raise); margin: 8px 0; }
 
 /* -------------------------------------------------------------- timeline */
-.tl { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.tl { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; }
 .tl-head, .row, .lanes-bg { display: grid; grid-template-columns: var(--cols); }
 :root { --cols: 44px minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); }
 .tl-head { border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -290,3 +292,54 @@ body:not([data-view="technical"]) tr.cancelled td:not(.st) { text-decoration: no
 
 .why-story { margin: 0 0 8px; font-size: 14px; line-height: 1.5; }
 .why-note { font-size: 12px; color: var(--faint); margin: 0; }
+
+/* --------------------------------------------------------- how it works */
+/* Prominent while the timeline is empty, one line once a run starts. Shown in both views. */
+.how {
+  list-style: none; margin: 0; display: flex; gap: 0; border-bottom: 1px solid var(--line); background: var(--raise);
+}
+.how .step { min-width: 0; }
+.how[data-state="empty"] { padding: 14px 16px; gap: 12px; }
+.how[data-state="empty"] .step {
+  flex: 1; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--panel);
+  font-size: 14px; font-weight: 550; line-height: 1.4;
+}
+.how[data-state="run"] { padding: 6px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.how[data-state="run"] .step { flex: none; overflow: hidden; text-overflow: ellipsis; }
+.how[data-state="run"] .step:last-child { flex: 1; }
+.how[data-state="run"] .step + .step::before { content: "·"; padding: 0 8px; color: var(--faint); }
+
+/* ------------------------------------------------------- technical view */
+.row.band { align-items: start; }
+.band .gutter { padding-top: 2px; }
+.reads { display: flex; flex-wrap: wrap; gap: 4px; padding: 1px 8px; min-width: 0; }
+.chip.read {
+  font-size: 11px; color: var(--faint); border-style: dashed; background: var(--bg);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chip.read:hover, .chip.read[aria-expanded="true"] { color: var(--text); border-style: solid; border-color: var(--accent); }
+.chip.read.more { border-style: solid; }
+
+.guard {
+  margin-top: 6px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line);
+  font-size: 11.5px; line-height: 1.6; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+}
+.guard .clause { font: inherit; color: var(--text); overflow-wrap: anywhere; }
+.guard mark { background: none; color: inherit; padding: 0 2px; border-radius: 3px; }
+.guard mark.fail { background: var(--bad-soft); color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad-line); }
+.guard mark.pass { background: var(--accent-soft); color: var(--accent); }
+.guard .arrow { color: var(--faint); }
+.guard .vals { color: var(--text); font-weight: 600; }
+.guard .res { font-weight: 650; }
+.guard .res.fail, .guard .res.off { color: var(--bad); }
+.guard .res.pass { color: var(--accent); }
+
+.qpop {
+  position: fixed; z-index: 60; padding: 10px 12px; border-radius: var(--radius); background: var(--raise);
+  border: 1px solid var(--line-2); box-shadow: var(--shadow); max-height: 60vh; overflow: auto;
+}
+.qpop .qhead { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.qpop .qhead .mono { font-weight: 650; color: var(--text); font-size: 13px; }
+.qpop .qhead .btn { margin-left: auto; padding: 2px 6px; }
+.qpop .qbody { font-size: 13px; color: var(--muted); }
+.qpop .cypher { margin-top: 8px; color: var(--text); }

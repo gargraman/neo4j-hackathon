@@ -9,7 +9,7 @@
   and the rest of ui/ at /ui/. state.js is the pure reducer, copy.js the Story view's words, app.js the DOM and the live layer.
   Data: SSE /events?replay=1 (the shared context, in write order) and /flights (the board, on load and reconnect).
   Actions: /admin/mode, /admin/reset, /tools/post_fact (as the operator), /tools/run_query why.
-  Views: Story (default) and Technical (#view=technical). Elements marked data-tech show only in Technical,
+  Views: Story (default) and Technical (#view=technical, or the header switch). Technical also fetches GET /queries once. Elements marked data-tech show only in Technical,
   data-story only in Story.
 -->
 <link rel="preload" href="/ui/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,6 +22,10 @@
     <span class="tag">Three agents, one shared graph (<span class="term-slot" data-term="relate">Relate</span>), no messages</span>
   </div>
   <span class="conn" id="conn" data-state="connecting" title="Live updates from the shared graph"><span class="dot"></span><span id="connText">Connecting</span></span>
+  <div class="seg" role="group" aria-label="View">
+    <button type="button" id="viewStory" aria-pressed="true" title="Plain words: what happened and why">Story</button>
+    <button type="button" id="viewTech" aria-pressed="false" title="Ids, graph versions, the Cypher behind each read and the guard clause">Technical</button>
+  </div>
   <span class="seg-label" data-story aria-hidden="true">Relate's check</span>
   <div class="seg" role="group" aria-label="Relate's check">
     <button type="button" id="modeShared" aria-pressed="true" title="Relate refuses any change based on old information">
@@ -53,10 +57,14 @@
     <section class="block" aria-labelledby="hStats">
       <h2 id="hStats">This run <span class="aside mono muted" id="epoch"></span></h2>
       <div class="stats">
-        <div class="stat"><div class="v" id="sSeq">0</div><div class="k"><span data-story><span class="term-slot" data-term="version">Version</span></span><span data-tech>Store seq</span></div></div>
+        <div class="stat"><div class="v" id="sSeq">0</div><div class="k"><span data-story><span class="term-slot" data-term="version">Version</span></span><span data-tech><span class="term-slot" data-term="version">Graph version</span></span></div></div>
         <div class="stat"><div class="v" id="sAcc">0</div><div class="k"><span data-story>Changes saved</span><span data-tech>Accepted</span></div></div>
-        <div class="stat" id="sRejBox"><div class="v" id="sRej">0</div><div class="k"><span data-story>Blocked as out of date</span><span data-tech>Stale blocked</span></div></div>
+        <div class="stat" id="sRejBox"><div class="v" id="sRej">0</div><div class="k"><span data-story>Blocked as out of date</span><span data-tech><span class="term-slot" data-term="outdated_write">Outdated writes blocked</span></span></div></div>
         <div class="stat" id="sConBox"><div class="v" id="sCon">0</div><div class="k" title="Changes saved onto a flight that was already cancelled or full"><span data-story>Clashes</span><span data-tech>Conflicts</span></div></div>
+      </div>
+      <div class="stats stats-2" data-tech>
+        <div class="stat" title="Every read an agent's model chose to make: changes_since, get_context and run_query"><div class="v" id="sReads">0</div><div class="k">Reads</div></div>
+        <div class="stat" title="Reads that ran one of the named queries (run_query). Agents never write Cypher."><div class="v" id="sQueries">0</div><div class="k">Named queries</div></div>
       </div>
       <p class="modeline" id="modeline"></p>
     </section>
@@ -69,7 +77,7 @@
           <th><span data-story>Status</span><span data-tech>Delay</span></th>
           <th class="num">Seats</th>
           <th data-tech>Status</th>
-          <th class="num" data-tech title="ctx_seq: the store seq of the last write that changed this flight">ver</th>
+          <th class="num" data-tech title="goes up every time an agent writes about this flight">Version</th>
         </tr></thead>
         <tbody id="flights">
           <tr><td colspan="7"><div class="skel"></div><div class="skel"></div><div class="skel"></div></td></tr>
@@ -84,6 +92,7 @@
   </aside>
 
   <section class="tl" aria-label="Everything the agents wrote to the shared graph">
+    <ol class="how" id="how" data-state="empty" aria-label="How it works"></ol>
     <div class="tl-head" id="tlHead">
       <div class="g"><span class="working" id="working" hidden title="Agents are working"><span class="dot"></span></span></div>
     </div>
