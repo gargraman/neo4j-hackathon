@@ -29,6 +29,11 @@ def serve_from_env() -> None:
     port = os.environ.get("METRICS_PORT", "").strip()
     if not port or _started:
         return
-    start_http_server(int(port))
+    try:
+        start_http_server(int(port))
+    except (ValueError, OSError) as e:  # bad value or port taken: run without metrics
+        _started = True  # warn once
+        log.warning("METRICS_PORT=%r unusable (%s); agent continues without metrics", port, e)
+        return
     _started = True
     log.info("agent metrics on :%s", port)

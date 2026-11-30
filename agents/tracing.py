@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from contextlib import contextmanager
 from typing import Any, Callable, ContextManager, Iterator, Protocol
 
@@ -128,6 +129,7 @@ class LangfuseTracer:
             log.debug("langfuse turn start failed: %s", e)
             yield _NullTrace()
             return
+        _safe(lambda: span.update_trace(name=f"turn:{role}", metadata=meta))
         exc: tuple = (None, None, None)
         try:
             yield _LangfuseTrace(client, span)
@@ -136,7 +138,9 @@ class LangfuseTracer:
             raise
         finally:
             _safe(lambda: cm.__exit__(*exc))
-            _safe(client.flush)
+            # flush() can block for ~30 s if Langfuse died; never let that stall a turn.
+            threading.Thread(target=_safe, args=(client.flush,), name="langfuse-flush",
+                             daemon=True).start()
 
 
 def tracer_from_env() -> Tracer:

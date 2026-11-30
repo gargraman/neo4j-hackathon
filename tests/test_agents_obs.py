@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from contextlib import contextmanager
 
 from agents.loop import llm_configured
@@ -19,6 +21,11 @@ def test_null_tracer_by_default(monkeypatch):
 class FakeLangfuse:
     def __init__(self):
         self.spans, self.generations, self.events, self.flushes = [], [], [], 0
+        self.trace_updates = []
+        self.flushed = threading.Event()
+
+    def update_trace(self, **kw):  # the span returned by the root context manager
+        self.trace_updates.append(kw)
 
     @contextmanager
     def start_as_current_span(self, **kw):
@@ -35,6 +42,7 @@ class FakeLangfuse:
 
     def flush(self):
         self.flushes += 1
+        self.flushed.set()
 
 
 def test_tracer_unreachable_then_recovers():
@@ -61,7 +69,29 @@ def test_tracer_unreachable_then_recovers():
     assert fake.spans[1]["level"] == "ERROR"
     assert fake.generations[0]["usage_details"]["total"] == 5
     assert [e["name"] for e in fake.events] == ["end_of_turn_check"]
-    assert fake.flushes == 1
+    assert fake.trace_updates == [{"name": "turn:crew", "metadata": {"mode": "shared"}}]
+    assert fake.flushed.wait(2) and fake.flushes == 1
+
+
+def test_end_of_turn_does_not_block_on_a_hanging_or_failing_flush():
+    release = threading.Event()
+
+    class Hanging(FakeLangfuse):
+        def flush(self):
+            release.wait(10)
+
+    class Raising(FakeLangfuse):
+        def flush(self):
+            raise RuntimeError("langfuse down")
+
+    for fake in (Hanging(), Raising()):
+        tracer = LangfuseTracer("http://lf.test", "pk", "sk", probe=lambda: True,
+                                client_factory=lambda *a, f=fake: f)
+        t0 = time.monotonic()
+        with tracer.turn("crew", {}) as trace:
+            trace.event("x", {})
+        assert time.monotonic() - t0 < 1.0
+    release.set()
 
 
 def test_loop_idles_without_key():
@@ -106,3 +136,27 @@ def test_agent_metrics_count_tools():
     ModelClient(client=client, model="m").run_model_with_tools("s", "u", Ex(), role="metrics_role")
     assert TOOL_CALLS.labels(*labels)._value.get() == before + 1
     assert NUDGES.labels("metrics_role")._value.get() == 0
+
+
+def test_bad_metrics_port_does_not_crash(monkeypatch, caplog):
+    from agents import metrics
+
+    monkeypatch.setattr(metrics, "_started", False)
+    monkeypatch.setenv("METRICS_PORT", "not-a-port")
+    metrics.serve_from_env()  # must not raise
+    assert "continues without metrics" in caplog.text
+
+
+
+def test_taken_metrics_port_does_not_crash(monkeypatch, caplog):
+    import socket
+
+    from agents import metrics
+
+    with socket.socket() as sock:
+        sock.bind(("0.0.0.0", 0))
+        sock.listen()
+        monkeypatch.setattr(metrics, "_started", False)
+        monkeypatch.setenv("METRICS_PORT", str(sock.getsockname()[1]))
+        metrics.serve_from_env()  # must not raise
+    assert "continues without metrics" in caplog.text
