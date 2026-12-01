@@ -40,14 +40,14 @@ Three agents run an airline's disruption desk: **aircraft**, **crew** and **pass
 One delay sets off a chain:
 
 1. An operator delays flight F12 (the 8:00 am to Denver) by 90 minutes. That's the only human input.
-2. The aircraft agent follows the plane's rotation with a variable-length path query and delays the next two legs.
+2. The aircraft agent follows the plane's rotation with a variable-length path query and delays the next two legs, F34 (the 11:15 am to San Francisco) and F56.
 3. The crew agent works out that crew C7 would go 60 minutes over its duty limit, so it cancels F56 (the 2:30 pm to Seattle).
 4. The passenger agent had read the flights *before* that cancellation, and tries to rebook Sam onto F56. **The write is rejected**: it was based on a read at version 3, but F56 is now at version 5. Nothing is written. The agent re-reads, finds no flight that still works for Sam, and asks the operator for help.
-5. It rebooks Olivia onto F34 (the 11:15 am to San Francisco), 17 km from her original destination, Oakland, found with a `point.distance` query.
+5. It rebooks Olivia onto F34. She was flying to Oakland, and a `point.distance` query finds San Francisco 17 km away.
 
 Ask **Why?** on Olivia's rebooking and one graph traversal walks from the decision to the facts it was based on and the agents that reported them. That's evidence from two other agents the passenger agent never spoke to.
 
-**Baseline mode** runs the same agents on the same feed with the same timing, with the version guard switched off. Sam gets booked onto a flight that no longer exists. The live console shows both runs: a swimlane per agent, the five story beats, the flight board with each flight's version, and the Why? trace.
+**Baseline mode** runs the same agents on the same feed with the same timing, with the version guard switched off. Sam gets booked onto a flight that no longer exists. The live console shows both runs: a swimlane per agent, the five story beats, the flight board with each flight's version, and the Why? trace. Its Story view names flights the way travellers do ("the 2:30 pm to Seattle"), and a Technical view shows the ids and versions.
 
 ### How we built it
 
