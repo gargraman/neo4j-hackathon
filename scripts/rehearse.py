@@ -14,6 +14,11 @@ rebooked with a `why` that cites the operator's and the aircraft agent's delay f
 A run is VOID (excluded from the score, counted separately) when no agent wrote
 anything after K1 - that is an outage (e.g. the model API unreachable), not a result.
 
+--record PATH: after the last run, if it was clean (same rule as --snapshot), write a replay
+file the console can play back: mode, model, the board before K1, every event of the run
+(Read events included) and the `why` rows of each accepted decision. Needs LLM_MODEL in the
+environment to label the file (otherwise "unknown").
+
 --snapshot PATH: after the last run, if it was fully clean, clone the served store
 (read-only; `relate clone` does not write the source) into PATH (.rl = single file).
 """
@@ -23,7 +28,9 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import os
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 import queue
 import threading
@@ -41,9 +48,17 @@ def listen(url: str, q: queue.Queue, stop: threading.Event) -> None:
                 q.put(json.loads(line[6:]))
 
 
-def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float) -> dict:
+def why_rows(c: httpx.Client, decision_id: str) -> list[dict]:
+    return c.post("/tools/run_query", headers={"X-Agent-Id": "operator"}, json={
+        "name": "why", "flight_id": None, "passenger_id": None, "crew_id": None,
+        "decision_id": decision_id}).json().get("rows", [])
+
+
+def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float, record: bool = False) -> dict:
+    """With record=True the result also carries a "_record" replay payload (pop it before printing)."""
     c.post("/admin/mode", json={"mode": mode}).raise_for_status()
     epoch = c.post("/admin/reset").json()["epoch"]
+    flights0 = c.get("/flights").json()["flights"] if record else None
     q: queue.Queue = queue.Queue()
     stop = threading.Event()
     threading.Thread(target=listen, args=(url, q, stop), daemon=True).start()
@@ -71,12 +86,9 @@ def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float) -> d
                   and e["kind"] == "rebook_passenger" and e.get("passenger") == "P1"), None)
     why = []
     if priya:
-        rows = c.post("/tools/run_query", headers={"X-Agent-Id": "operator"}, json={
-            "name": "why", "flight_id": None, "passenger_id": None, "crew_id": None,
-            "decision_id": priya["id"]}).json().get("rows", [])
-        why = [f"{r['fact']}:{r['reported_by']}" for r in rows]
+        why = [f"{r['fact']}:{r['reported_by']}" for r in why_rows(c, priya["id"])]
     reporters = {w.split(":")[1] for w in why}
-    return {
+    result = {
         "void": stats["seq"] <= 1,
         "priya": f"{priya['id']}->{priya['flight']}" if priya else None,
         "why": why, "why_ok": {"operator", "aircraft"} <= reporters,
@@ -86,12 +98,41 @@ def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float) -> d
         "rejected": [f"{e['kind']}:{e['flight']}:{e['error']}" for e in rejected],
         "decisions": decisions,
     }
+    if record:
+        hist = c.get("/admin/history").json()
+        result["_record"] = {
+            "mode": mode,
+            "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "model": os.environ.get("LLM_MODEL", "").strip() or "unknown",
+            "flights": flights0,
+            "events": [e for e in hist["events"] if e["type"] != "Admin"],
+            "why": {e["id"]: why_rows(c, e["id"]) for e in hist["events"]
+                    if e["type"] == "Decision" and e["result"] == "accepted"},
+        }
+    return result
+
+
+def is_clean(r: dict, mode: str) -> bool:
+    """A run worth keeping: the scripted story happened (shared) or the baseline conflict showed."""
+    if r["void"]:
+        return False
+    if mode == "shared":
+        return bool(r["stale"] >= 1 and r["conflicts"] == 0 and r["f56"] == "cancelled"
+                    and r["priya"] and r["why_ok"])
+    return r["conflicts"] >= 1
+
+
+def write_record(last: dict, mode: str, dest: Path) -> None:
+    if not is_clean(last, mode):
+        print(f"record skipped: last run was not clean ({mode})")
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(last["_record"], indent=1) + "\n")
+    print(f"record written: {dest}")
 
 
 def snapshot(last: dict, mode: str, store: Path, dest: Path) -> None:
-    clean = (last["stale"] >= 1 and last["conflicts"] == 0 and last["f56"] == "cancelled"
-             and last["priya"] and last["why_ok"]) if mode == "shared" else last["conflicts"] >= 1
-    if last["void"] or not clean:
+    if not is_clean(last, mode):
         print(f"snapshot skipped: last run was not clean ({mode})")
         return
     relate = Path(__file__).resolve().parent.parent / "bin" / "relate"
@@ -109,6 +150,7 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--quiet", type=float, default=40)
     ap.add_argument("--cap", type=float, default=150)
+    ap.add_argument("--record", help="write a replay file after a clean last run to this path")
     ap.add_argument("--snapshot", help="clone the store after a clean last run into this path")
     ap.add_argument("--store", default="data/work/opsroom", help="store directory being served")
     a = ap.parse_args()
@@ -121,9 +163,11 @@ def main() -> None:
     c = httpx.Client(base_url=a.url, timeout=30)
     results = []
     for i in range(1, a.runs + 1):
-        r = one_run(c, a.url, a.mode, a.quiet, a.cap)
+        r = one_run(c, a.url, a.mode, a.quiet, a.cap, record=bool(a.record))
         results.append(r)
-        print(f"run {i:>2}: " + json.dumps(r), flush=True)
+        print(f"run {i:>2}: " + json.dumps({k: v for k, v in r.items() if k != "_record"}), flush=True)
+    if a.record:
+        write_record(results[-1], a.mode, Path(a.record))
     if a.snapshot:
         snapshot(results[-1], a.mode, Path(a.store), Path(a.snapshot))
     void = sum(1 for r in results if r["void"])

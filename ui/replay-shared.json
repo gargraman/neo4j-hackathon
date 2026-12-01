@@ -1,0 +1,527 @@
+{
+ "mode": "shared",
+ "recorded_at": "2026-12-01T04:31:06+00:00",
+ "model": "gpt-5-mini",
+ "flights": [
+  {
+   "id": "F12",
+   "origin": "ORD",
+   "dest": "DEN",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T08:00:00Z",
+   "est_arr": "2026-12-01T10:30:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  },
+  {
+   "id": "F34",
+   "origin": "DEN",
+   "dest": "SFO",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T11:15:00Z",
+   "est_arr": "2026-12-01T13:45:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  },
+  {
+   "id": "F90",
+   "origin": "DEN",
+   "dest": "OAK",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T12:15:00Z",
+   "est_arr": "2026-12-01T14:50:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  },
+  {
+   "id": "F60",
+   "origin": "SFO",
+   "dest": "SEA",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T14:15:00Z",
+   "est_arr": "2026-12-01T16:25:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  },
+  {
+   "id": "F56",
+   "origin": "SFO",
+   "dest": "SEA",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T14:30:00Z",
+   "est_arr": "2026-12-01T16:40:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  },
+  {
+   "id": "F78",
+   "origin": "DEN",
+   "dest": "SFO",
+   "status": "scheduled",
+   "est_dep": "2026-12-01T15:00:00Z",
+   "est_arr": "2026-12-01T17:30:00Z",
+   "delay_min": 0,
+   "seats_free": 5,
+   "ctx_seq": 0
+  }
+ ],
+ "events": [
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:18.458291+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K1",
+   "seq": 1,
+   "kind": "delay",
+   "by": "operator",
+   "flight": "F12",
+   "text": "F12 delayed 90 min, technical",
+   "minutes": 90,
+   "passenger": null,
+   "flights_changed": [
+    {
+     "id": "F12",
+     "origin": "ORD",
+     "dest": "DEN",
+     "status": "delayed",
+     "est_dep": "2026-12-01T09:30:00Z",
+     "est_arr": "2026-12-01T12:00:00Z",
+     "delay_min": 90,
+     "seats_free": 5,
+     "ctx_seq": 1
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:24.579664+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "crew",
+   "read_at_seq": 1,
+   "query": "crews_over_limit",
+   "args": {},
+   "rows": 0
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:28.937187+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "aircraft",
+   "read_at_seq": 1,
+   "query": "cascade",
+   "args": {
+    "flight_id": "F12"
+   },
+   "rows": 2
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:33.328245+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K2",
+   "seq": 2,
+   "kind": "delay",
+   "by": "aircraft",
+   "flight": "F34",
+   "text": "F34 delayed 90 min, late inbound aircraft N101",
+   "minutes": 90,
+   "passenger": null,
+   "flights_changed": [
+    {
+     "id": "F34",
+     "origin": "DEN",
+     "dest": "SFO",
+     "status": "delayed",
+     "est_dep": "2026-12-01T12:45:00Z",
+     "est_arr": "2026-12-01T15:15:00Z",
+     "delay_min": 90,
+     "seats_free": 5,
+     "ctx_seq": 2
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:33.343028+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K3",
+   "seq": 3,
+   "kind": "delay",
+   "by": "aircraft",
+   "flight": "F56",
+   "text": "F56 delayed 90 min, late inbound aircraft N101",
+   "minutes": 90,
+   "passenger": null,
+   "flights_changed": [
+    {
+     "id": "F56",
+     "origin": "SFO",
+     "dest": "SEA",
+     "status": "delayed",
+     "est_dep": "2026-12-01T16:00:00Z",
+     "est_arr": "2026-12-01T18:10:00Z",
+     "delay_min": 90,
+     "seats_free": 5,
+     "ctx_seq": 3
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:39.355380+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "passenger",
+   "read_at_seq": 3,
+   "query": "missed_connections",
+   "args": {},
+   "rows": 2
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:40.083480+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "crew",
+   "read_at_seq": 3,
+   "query": "crews_over_limit",
+   "args": {},
+   "rows": 1
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:42.378741+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "passenger",
+   "read_at_seq": 3,
+   "query": "alternatives",
+   "args": {
+    "passenger_id": "P1"
+   },
+   "rows": 2
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:42.382877+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "passenger",
+   "read_at_seq": 3,
+   "query": "alternatives",
+   "args": {
+    "passenger_id": "P9"
+   },
+   "rows": 1
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:44.891259+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K4",
+   "seq": 4,
+   "kind": "crew_timeout",
+   "by": "crew",
+   "flight": "F56",
+   "text": "Crew C7 exceeds duty on F56 by 60 min",
+   "minutes": null,
+   "passenger": null,
+   "flights_changed": [
+    {
+     "id": "F56",
+     "origin": "SFO",
+     "dest": "SEA",
+     "status": "delayed",
+     "est_dep": "2026-12-01T16:00:00Z",
+     "est_arr": "2026-12-01T18:10:00Z",
+     "delay_min": 90,
+     "seats_free": 5,
+     "ctx_seq": 4
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:52.461169+00:00",
+   "result": "accepted",
+   "type": "Decision",
+   "id": "D1",
+   "seq": 5,
+   "kind": "cancel_flight",
+   "by": "crew",
+   "flight": "F56",
+   "text": "Cancel F56; crew C7 exceeds duty by 60 min",
+   "passenger": null,
+   "based_on": [
+    "K4",
+    "K3"
+   ],
+   "base_seq": 4,
+   "conflict": false,
+   "flights_changed": [
+    {
+     "id": "F56",
+     "origin": "SFO",
+     "dest": "SEA",
+     "status": "cancelled",
+     "est_dep": "2026-12-01T16:00:00Z",
+     "est_arr": "2026-12-01T18:10:00Z",
+     "delay_min": 90,
+     "seats_free": 5,
+     "ctx_seq": 5
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:29:53.079541+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K5",
+   "seq": 6,
+   "kind": "missed_connection",
+   "by": "passenger",
+   "flight": "F90",
+   "text": "P1 missed F90 due to inbound F12 delay K1",
+   "minutes": null,
+   "passenger": "P1",
+   "flights_changed": [
+    {
+     "id": "F90",
+     "origin": "DEN",
+     "dest": "OAK",
+     "status": "scheduled",
+     "est_dep": "2026-12-01T12:15:00Z",
+     "est_arr": "2026-12-01T14:50:00Z",
+     "delay_min": 0,
+     "seats_free": 5,
+     "ctx_seq": 6
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:03.106812+00:00",
+   "result": "accepted",
+   "type": "Decision",
+   "id": "D2",
+   "seq": 7,
+   "kind": "rebook_passenger",
+   "by": "passenger",
+   "flight": "F34",
+   "text": "Rebook P1 to F34 leg 2",
+   "passenger": "P1",
+   "based_on": [
+    "K1",
+    "K2"
+   ],
+   "base_seq": 3,
+   "conflict": false,
+   "flights_changed": [
+    {
+     "id": "F34",
+     "origin": "DEN",
+     "dest": "SFO",
+     "status": "delayed",
+     "est_dep": "2026-12-01T12:45:00Z",
+     "est_arr": "2026-12-01T15:15:00Z",
+     "delay_min": 90,
+     "seats_free": 4,
+     "ctx_seq": 7
+    },
+    {
+     "id": "F90",
+     "origin": "DEN",
+     "dest": "OAK",
+     "status": "scheduled",
+     "est_dep": "2026-12-01T12:15:00Z",
+     "est_arr": "2026-12-01T14:50:00Z",
+     "delay_min": 0,
+     "seats_free": 6,
+     "ctx_seq": 6
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:03.114178+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K6",
+   "seq": 8,
+   "kind": "missed_connection",
+   "by": "passenger",
+   "flight": "F60",
+   "text": "P9 missed F60 due to inbound F34 delay K2",
+   "minutes": null,
+   "passenger": "P9",
+   "flights_changed": [
+    {
+     "id": "F60",
+     "origin": "SFO",
+     "dest": "SEA",
+     "status": "scheduled",
+     "est_dep": "2026-12-01T14:15:00Z",
+     "est_arr": "2026-12-01T16:25:00Z",
+     "delay_min": 0,
+     "seats_free": 5,
+     "ctx_seq": 8
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:03.123579+00:00",
+   "result": "rejected",
+   "type": "Decision",
+   "id": "D3",
+   "kind": "rebook_passenger",
+   "by": "passenger",
+   "flight": "F56",
+   "text": "Rebook P9 to F56 leg 2",
+   "passenger": "P9",
+   "error": "stale_write",
+   "flight_id": "F56",
+   "base_seq": 3,
+   "ctx_seq": 5,
+   "enforced_by": "relate"
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:05.776866+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "get_context",
+   "by": "passenger",
+   "read_at_seq": 8,
+   "query": null,
+   "args": {
+    "flight_id": "F56"
+   },
+   "rows": 4
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:11.327823+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "passenger",
+   "read_at_seq": 8,
+   "query": "alternatives",
+   "args": {
+    "passenger_id": "P9"
+   },
+   "rows": 0
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:15.011700+00:00",
+   "result": "accepted",
+   "type": "Fact",
+   "id": "K7",
+   "seq": 9,
+   "kind": "note",
+   "by": "passenger",
+   "flight": "F60",
+   "text": "P9 needs manual rebook; no alternatives after F56 cancelled (D1)",
+   "minutes": null,
+   "passenger": "P9",
+   "flights_changed": [
+    {
+     "id": "F60",
+     "origin": "SFO",
+     "dest": "SEA",
+     "status": "scheduled",
+     "est_dep": "2026-12-01T14:15:00Z",
+     "est_arr": "2026-12-01T16:25:00Z",
+     "delay_min": 0,
+     "seats_free": 5,
+     "ctx_seq": 9
+    }
+   ]
+  },
+  {
+   "epoch": 3,
+   "mode": "shared",
+   "ts": "2026-12-01T04:30:25.743310+00:00",
+   "type": "Read",
+   "result": "read",
+   "tool": "run_query",
+   "by": "passenger",
+   "read_at_seq": 9,
+   "query": "missed_connections",
+   "args": {},
+   "rows": 0
+  }
+ ],
+ "why": {
+  "D1": [
+   {
+    "decided_by": "crew",
+    "action": "Cancel F56; crew C7 exceeds duty by 60 min",
+    "fact": "K3",
+    "because": "F56 delayed 90 min, late inbound aircraft N101",
+    "reported_by": "aircraft"
+   },
+   {
+    "decided_by": "crew",
+    "action": "Cancel F56; crew C7 exceeds duty by 60 min",
+    "fact": "K4",
+    "because": "Crew C7 exceeds duty on F56 by 60 min",
+    "reported_by": "crew"
+   }
+  ],
+  "D2": [
+   {
+    "decided_by": "passenger",
+    "action": "Rebook P1 to F34 leg 2",
+    "fact": "K1",
+    "because": "F12 delayed 90 min, technical",
+    "reported_by": "operator"
+   },
+   {
+    "decided_by": "passenger",
+    "action": "Rebook P1 to F34 leg 2",
+    "fact": "K2",
+    "because": "F34 delayed 90 min, late inbound aircraft N101",
+    "reported_by": "aircraft"
+   }
+  ]
+ }
+}

@@ -155,9 +155,14 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
 
     async def flight_rows(*ids: str) -> list[dict]:
         # Call under st.lock, after the write: the rows are what the board looks like now.
+        # The write has already committed, so a failure here must not turn it into an error
+        # response (the agent would retry and duplicate it).
         rows: list[dict] = []
-        for fid in dict.fromkeys(ids):
-            rows += await run("flight_row", Q.FLIGHT_ROW, {"flight": fid})
+        try:
+            for fid in dict.fromkeys(ids):
+                rows += await run("flight_row", Q.FLIGHT_ROW, {"flight": fid})
+        except Exception:
+            return []
         return rows
 
     async def emit(event: dict) -> None:
@@ -418,6 +423,14 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     @app.get("/admin/history")
     async def history():
         return {"epoch": st.epoch, "events": [e for e in st.history if e["epoch"] == st.epoch]}
+
+    @app.get("/replay/{mode}")
+    async def replay(mode: str):
+        path = os.path.join(UI_DIR, f"replay-{mode}.json")
+        if mode not in ("shared", "baseline") or not os.path.isfile(path):
+            return JSONResponse(status_code=404, content={"error": {
+                "code": "no_replay", "message": f"No recorded replay for mode '{mode}'."}})
+        return FileResponse(path, media_type="application/json")
 
     @app.get("/queries")
     async def queries():

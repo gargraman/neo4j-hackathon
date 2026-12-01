@@ -423,3 +423,13 @@ async def test_queries_endpoint_serves_real_cypher(service):
     assert body["named"]["cascade"] == Q.CASCADE
     assert set(body["guarded"]) == {"cancel_flight", "hold_flight", "rebook_passenger"}
     assert "f.ctx_seq <= $base_seq" in body["guarded"]["rebook_passenger"]
+
+
+async def test_replay_files_are_served(service):
+    r = await service.get("/replay/shared")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["mode"] == "shared" and body["flights"] and body["events"]
+    assert any(e.get("enforced_by") == "relate" for e in body["events"])
+    assert all("flights_changed" in e for e in body["events"] if e.get("result") == "accepted")
+    assert (await service.get("/replay/nope")).status_code == 404
