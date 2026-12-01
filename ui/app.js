@@ -1048,7 +1048,7 @@ function onEvent(e) {
   }
   if (S.events.length === before.events.length) return;  // an event from another epoch
 
-  ui.lastEventAt = Date.parse(e.ts) || Date.now();
+  ui.lastEventAt = Date.now();  // stamped on receipt: the server's ts is another clock
   render(S);
   if (e.result === "rejected" || e.conflict) announce(view === "technical"
     ? (e.result === "rejected" ? `${e.by} write rejected: ${e.text || e.id}, ${e.error === "stale_write" ? "outdated read" : e.error || "refused"}.` : `Conflict: ${e.text || e.id}.`)
