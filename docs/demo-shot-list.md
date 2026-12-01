@@ -1,6 +1,8 @@
 # Ops Room demo video: shot list
 
-Target: about 1:45. Two recorded takes (shared, then baseline), cut together. Voiceover is about 250 words, which at a calm pace fits the runtime.
+Target: about 2:00. Two takes (shared, then baseline), plus a short Technical pass on the rejection, cut together. Voiceover is about 290 words, which at a calm pace fits the runtime.
+
+The console has two views. **Story** (the default) is what a viewer who has never seen an ops desk reads: a narrator line says what just happened, and there are no ids. **Technical** adds ids, graph versions, read chips and the guard clause. Record the main takes in Story and switch to Technical only for shot 9.
 
 ## Before you record
 
@@ -8,48 +10,66 @@ Target: about 1:45. Two recorded takes (shared, then baseline), cut together. Vo
 |---|---|
 | Laptop on power, lid open, `caffeinate -dims` running | Mac sleep caused every void rehearsal run |
 | `docker compose up --build` already done, console open at `http://127.0.0.1:8000/` | No build or startup on camera |
-| Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page (checked: K1 to K7 fit with about 115 px to spare). Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height. A 1440×1100 page shows K1 through K7 without scrolling; at 900 px tall the first cards scroll off |
-| One warm-up run, then **Reset** | The first model calls after startup are slower |
-| Screen recorder: 1080p, 30 fps, cursor highlight on | The hover on the red card is part of the story |
-| Do not touch the mode toggle mid-run | It is locked while a run is going anyway; the toggle applies to the next run |
+| Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page. Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height |
+| One warm-up run, then **Start over** | The first model calls after startup are slower |
+| Screen recorder: 1080p, 30 fps, cursor highlight on | The hover on the rejection card and the term tooltips are part of the story |
+| Do not touch the **Relate's check** toggle mid-run | It is locked while a run is going anyway; the toggle applies to the next run |
+| No agents or no API key? Use **Watch replay** instead | The console plays a recording of a real live run, always labelled **Replay of a recorded live run**. Keep that badge in frame and say it is a replay. |
 
-A shared run takes about 85 s of real time, and there are quiet gaps (about 17 s between K1 and K2) while the models think. **Jump-cut the gaps**, and put a small "sped up, model thinking time cut" caption on the first cut. Everything on screen is real; only waiting is removed.
+A live shared run takes about 70 to 85 s of real time, and there are quiet gaps (about 17 s between the first delay and the knock-on delays) while the models think. **Jump-cut the gaps**, and put a small "sped up, model thinking time cut" caption on the first cut. Everything on screen is real; only waiting is removed. A replay has no gaps: step it with **Next**, or press **Autoplay** (space).
 
-## Take 1: shared context (guard on)
-
-| # | Time | On screen / action | Voiceover |
-|---|---|---|---|
-| 1 | 0:00–0:10 | Console, empty state. Slow move from the title to the four lane headers. | "When AI agents share live data, the dangerous bug isn't a wrong answer. It's a right answer built on data that changed a second ago." |
-| 2 | 0:10–0:22 | Hover the lane headers, then the flight board. | "Three agents run an airline's disruption desk: aircraft, crew and passengers. They never message each other. The only thing they share is one versioned graph in Relate." |
-| 3 | 0:22–0:32 | Click **Run scenario**. K1 lands in the operator lane, beat 01 lights up, F12 shows +90. | "An operator delays flight F12 by ninety minutes. That's the only human input." |
-| 4 | 0:32–0:42 | *(cut the gap)* K2 and K3 land in the aircraft lane, beat 02, F34 and F56 delayed. | "The aircraft agent follows that plane's rotation with a path query and delays the next two legs." |
-| 5 | 0:42–0:54 | K4 and D1 land in the crew lane, beat 03. F56 row is struck through, `ver` jumps to 5. | "The crew agent does the duty-time arithmetic: crew C7 would go sixty minutes over its limit, so it cancels F56. That flight is now at version five." |
-| 6 | 0:54–1:10 | The red **Rejected: stale write** card in the passenger lane. Hover the **D1 (crew)** link so the D1 card lights up. Hold for two seconds. | "But the passenger agent read the flights at version three, before the cancellation, and tried to rebook Sam onto F56. The write carries the version it read. The guard is inside the write's own Cypher, so the database rejects it. Nothing is written." |
-| 7 | 1:10–1:16 | K7 (note to operator) and D2 (Priya to F34) are visible, beats 04 and 05 lit. | "The agent re-reads, finds no flight that still works for Sam, asks a human, and rebooks Priya onto a flight that still works." |
-| 8 | 1:16–1:28 | Click **Why?** on Priya's rebooking. The trace shows K1 (operator) and K2 (aircraft); both cards light up; the Cypher box is visible. | "Ask why, and one graph traversal walks from the decision to the facts and the agents that reported them. Evidence from two other agents the passenger agent never spoke to." |
-
-Priya's decision is usually `D2`; beat 05 in the story strip shows the actual id. For a clean pickup shot, open `http://127.0.0.1:8000/#why=D2` (use the id from beat 05).
-
-## Take 2: baseline (guard off)
-
-Record a full baseline run separately. Use only its end state in the edit.
+## Take 1: Relate's check on (shared context)
 
 | # | Time | On screen / action | Voiceover |
 |---|---|---|---|
-| 9 | 1:28–1:40 | Click **Baseline**, then **Run scenario**. Cut straight to the end state: beat 04 is red ("Conflict"), the red **Conflict** card says "F56 was already cancelled at seq 5 by D1 (crew)", Conflicts = 1. | "Same agents, same timing, guard off. Sam is booked onto a flight that no longer exists." |
-| 10 | 1:40–1:50 | Optional split screen: shared end state (Stale blocked 1, Conflicts 0) next to baseline (Conflicts 1). End on the repo URL as a caption. | "Rehearsed live: seven of seven shared runs clean, ten of ten baseline runs with the conflict. One `docker compose up` and an OpenAI key, and it's yours to run." |
+| 1 | 0:00-0:10 | Console, empty state. Slow move from the title to the intro line: "When software agents share information, the dangerous mistake is acting on news that changed a second ago." | "When AI agents share live data, the dangerous bug isn't a wrong answer. It's a right answer built on data that changed a second ago." |
+| 2 | 0:10-0:22 | Hover **Relate** in the header so its one-sentence explanation shows, then the four agent names in the timeline lane headers (Operator, Aircraft planner, Crew scheduler, Passenger desk). | "Three agents run an airline's disruption desk: aircraft, crew and passengers. They never message each other. The only thing they share is one versioned graph in Relate." |
+| 3 | 0:22-0:32 | Click **Run it live**. The **Now:** line reads "The operator reports F12 is 90 min late, so later flights may be hit too." Beat 01 lights up. | "An operator delays flight F12 by ninety minutes. That's the only human input." |
+| 4 | 0:32-0:42 | *(cut the gap)* The narrator line says the same plane is due to fly F34 and F56 next, so those are late too. Beat 02 lights up; F34 and F56 turn late on the flight board. | "The aircraft planner follows that plane's rotation and marks the next two flights late." |
+| 5 | 0:42-0:54 | The narrator line: the crew scheduler cancels F56 because its crew can't legally fly it. Beat 03 lights up; F56 is struck through on the board. | "The crew scheduler does the duty-time sum: crew C7 would work sixty minutes past its legal hours, so it cancels F56." |
+| 6 | 0:54-1:10 | The red card in the Passenger desk lane: "Blocked by Relate: this change was based on old information." The narrator line: "The passenger desk tries to put Sam on F56, but F56 was cancelled after it last looked. Its information is out of date, so Relate refuses and nothing is saved." Hold for two seconds. Beat 04 reads **Old information blocked**. | "But the passenger desk looked at the flights before the cancellation, and tried to put Sam on F56. Every write carries the version it read. The check is inside the write's own query, so the database refuses it. Nothing is saved." |
+| 7 | 1:10-1:18 | Beat 05: the Passenger desk moves Priya to F34, which lands in San Francisco instead of Oakland. A card says Sam needs a person's help. | "It looks again, finds no flight that still works for Sam, asks a person, and moves Priya onto a flight that still works." |
+| 8 | 1:18-1:30 | Click **Why?** on Priya's rebooking. Story shows a short paragraph: it cites the operator's and the aircraft planner's reports, and says the desk never spoke to them. Both source cards light up. | "Ask why, and one graph traversal walks from the decision to the facts and the agents that reported them. Evidence from two agents the passenger desk never spoke to." |
+
+Priya's rebooking is D2 in the committed recordings; beat 05 and the Technical view show the actual id in a live run. For a clean pickup shot, open `http://127.0.0.1:8000/#why=D2` (use the id from beat 05).
+
+## Technical pass on the rejection (about 15 s, optional)
+
+| # | Time | On screen / action | Voiceover |
+|---|---|---|---|
+| 9 | 1:30-1:45 | Switch to **Technical** (header). Reads are chips placed at the graph version they saw: the `3 reads` chip (click it to list each read) sits just above the cancellation (D1), which is the version Sam's rebooking was based on. Scroll to the red rejection card: the **guard line** shows the real clause cut from the store's write query, with the numbers filled in, `5 <= 3`, false. The card is flagged "Rejected by Relate (nothing written)". | "Here is the same moment with the numbers. The agent's read was at version three. F56 had moved to version five. The clause in the write's own Cypher evaluates to false, so no row matches and nothing is written." |
+
+## Take 2: Relate's check off (baseline)
+
+Record a full baseline run separately, or step the baseline replay with **Watch replay** then **Check off**. Use only its end state in the edit.
+
+| # | Time | On screen / action | Voiceover |
+|---|---|---|---|
+| 10 | 1:45-1:55 | Click **Off** next to **Relate's check**, then **Run it live**. Cut to the end state: beat 04 is red (**Clash**), the card says Sam is booked onto a cancelled flight, **Clashes** reads 1. | "Same agents, same timing, check off. Sam is booked onto a flight that no longer exists." |
+| 11 | 1:55-2:08 | Step the replay to its last step (or let a live run go quiet): the **What the shared graph changed** summary card appears. Rows that differ come first: Sam (asked a person for help, versus booked onto a cancelled flight, then passed to a person) and the changes based on old information (1 refused by Relate, nothing saved, versus 1 saved anyway). End on the repo URL as a caption. | "Rehearsed live: seven of seven shared runs clean, ten of ten baseline runs with the clash. One `docker compose up`, and you can watch it with no key at all." |
+
+## Bonus shots (cut if over time)
+
+| Shot | What to show | Line |
+|---|---|---|
+| Graph tab | Click **Graph** next to **Timeline**. The nodes and relationships fill in as the agents write: Agent, Fact, Decision, Flight. The refused write is a faint dashed "refused" outline with a dashed link, not a node: nothing was added to the graph. | "This is the graph Relate actually stores. A refused write leaves no trace in it." |
+| Grafana | With `docker compose --profile obs up --build`, open `http://127.0.0.1:3001`. Point at **Outdated writes blocked, by agent** (1 for the passenger desk) and **Conflicting actions, by mode** (0 in shared). | "Every run is measured. One outdated write blocked, zero conflicts." |
+| Langfuse | Open `http://127.0.0.1:3000` (needs the two `LANGFUSE_INIT_PROJECT_*` lines uncommented in `.env`). Open the `turn:passenger` trace and the `record_decision` span whose output says `stale_write`. | "And here is the model's own turn, with the refused call inside it." |
 
 ## Shots to grab as stills (thumbnail, Devpost gallery)
 
-1. Shared end state with the red rejection card and all five beats lit.
-2. The Why? panel with K1 and K2 highlighted in the timeline.
-3. Baseline end state with the red Conflict beat.
+1. Story view at the rejection step: the narrator line, the red card and the lit beats (this is `docs/img/console.png`).
+2. The Why? panel with the two source cards highlighted.
+3. Technical view with the `3 reads` chip above the cancellation and the guard line `5 <= 3`.
+4. Baseline end state with the red **Clash** beat, and the summary card.
+5. The Graph tab after a shared run.
 
 ## If something goes wrong on a take
 
 | Symptom | Do |
 |---|---|
-| No card after K1 for more than 40 s | The laptop slept or the API stalled. **Reset** and run again. |
-| Beat 04 never lights up in shared mode | The race went the other way (rare). Reset and re-run. Don't fake it. |
+| **Run it live** is greyed out | No agents are connected (no key, or they are still starting). Wait a few seconds, check `docker compose ps`, or use **Watch replay**. |
+| No card after the first delay for more than 40 s | The laptop slept or the API stalled. **Start over** and run again. |
+| Beat 04 never lights up in shared mode | The race went the other way (rare). Start over and re-run. Don't fake it. |
 | Priya's rebook missing | Re-run. In rehearsals this didn't happen after the prompt fixes, but the model is not deterministic. |
 | "Context service unreachable" banner | `docker compose ps`; restart with `docker compose up -d`. |

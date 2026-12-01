@@ -17,7 +17,7 @@ export const CITIES = { ORD: "Chicago", DEN: "Denver", SFO: "San Francisco", OAK
 const KM = { "SFO|OAK": 17, "OAK|SFO": 17 };
 
 export const GLOSSARY = {
-  connection: "A connection is the next flight a passenger catches after landing, so a late first flight can make them miss it.",
+  connection: "A connection is the next flight a passenger catches, so a late first flight can make them miss it.",
   duty_limit: "The crew duty limit is the most minutes a crew may legally work in one day.",
   relate: "Relate is the shared database where the agents post what they know and read each other's news.",
   rebook: "To rebook is to move a passenger onto a different flight when their planned one no longer works.",
@@ -340,7 +340,7 @@ export function whyStory(rows, decision) {
   const parts = rs.map((r) => {
     const phrase = factPhrase(r, delays);
     if (/ late$/.test(phrase)) delays += 1;
-    return `${phrase} (reported by ${who(r.reported_by)})`;
+    return `${cap(phrase)} (reported by ${who(r.reported_by)}).`;
   });
   const others = [...new Set(rs.map((r) => r.reported_by))].filter((a) => a !== decider);
   let end;
@@ -348,7 +348,7 @@ export function whyStory(rows, decision) {
   else if (others.length === 2) end = `${Who(decider)} never spoke to either; it read their reports from the graph.`;
   else if (others.length === 1) end = `${Who(decider)} never spoke to ${who(others[0])}; it read the report from the graph.`;
   else end = `${Who(decider)} read every report from the graph.`;
-  return `${subject} because: ${list(parts)}. ${end}`;
+  return `${subject}. Why: ${parts.join(" ")} ${end}`;
 }
 
 // The accepted decision that Why? is showing, if the state still holds it, else null. Stepping a replay back

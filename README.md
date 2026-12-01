@@ -2,11 +2,11 @@
 
 Three AI agents handle an airline delay together. They never message each other. They coordinate only through one shared, versioned graph in **Relate**. When an agent tries to act on a flight that changed after it last read it, the store rejects the write.
 
-> Status: backend, agents, live console and Docker Compose are built and rehearsed. See [Status](#status).
+> Status: backend, agents, live console, guided replay and an optional observability stack are built and rehearsed. See [Status](#status).
 
-![The Ops Room console after a clean shared-mode run: the five story beats, a swimlane per agent with Sam's rejected stale write, the flight board with each flight's version, and the Why? trace for Priya's rebooking](docs/img/console.png)
+![The Ops Room console in Story view, stepping through a recorded shared-mode run: a plain-English line says what just happened, the five story beats are lit, and Sam's rebooking onto the cancelled F56 is shown as blocked by Relate](docs/img/console.png)
 
-*The live console after a real shared-mode run (`gpt-5-mini`). Sam's rebooking onto F56 is rejected as stale (bottom right), and Why? on Priya's rebooking traces back to facts from the operator and the aircraft agent (left).*
+*The console in Story view, partway through the recorded shared-mode run (`gpt-5-mini`), at the step where Relate refuses Sam's rebooking onto F56 because the agent's information is out of date. Nothing is saved.*
 
 ## Use case
 
@@ -27,7 +27,7 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
 - **What the graph models:** both the world and the agents' shared memory, in one graph.
   - **World:** `Airport` (with a point location), `Flight`, `Aircraft`, `Crew`, `Passenger`, linked by `FROM`/`TO`, `OPERATES`, `NEXT_LEG` (rotations are derived, not typed in), `ASSIGNED_TO`, `BOOKED_ON` and `ORIGINALLY_BOOKED_ON`.
   - **Shared context:** `Agent`, plus `Fact` and `Decision` nodes. They are linked as `(Agent)-[:POSTED]->(Fact)-[:ABOUT]->(Flight)` and `(Agent)-[:MADE]->(Decision)-[:BASED_ON]->(Fact)`. That is why "Why?" is a single graph traversal.
-  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code.
+  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code. Relate's guarded write matches no rows, and the service only labels why: `stale_write` (with `enforced_by: "relate"`) or, for a rebook onto a cancelled or full flight, `flight_unavailable`. The service does no version check of its own before the write.
 - **What Relate does in the logic:** variable-length rotation paths (`cascade`), duty arithmetic on temporals (`crews_over_limit`), "nearby airport" search with `point.distance` on a point index (`alternatives`), and provenance traversal (`why`).
 
 ```
@@ -56,7 +56,7 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
 
 ## Setup and run
 
-You need an OpenAI API key. Pick one of two ways to run.
+You need an OpenAI API key to run the agents live. **You don't need one to watch the demo**: with no key the agents idle and the console still plays two recorded live runs (see [The console](#the-console)). Pick one of two ways to run.
 
 ### A. Docker Compose (recommended)
 
@@ -67,9 +67,11 @@ On **amd64**, the upstream Relate binary needs a CPU with **x86-64-v3** (AVX2): 
 ```bash
 cp .env.example .env              # set LLM_API_KEY and LLM_MODEL (rehearsed with gpt-5-mini)
 docker compose up --build         # relate + context service + 3 agents
-open http://127.0.0.1:8000/       # the console: press "Run scenario"
+open http://127.0.0.1:8000/       # the console: "Watch it" (replay) or "Run it live" (needs the key)
 docker compose down               # stop
 ```
+
+- **No key, no `.env`:** `docker compose up --build` still works. The three agents start, find no key and idle, so the console serves and **Watch it** plays the recorded runs. **Run it live** stays disabled (the empty-state one is hidden) until agents are connected.
 
 - Each `up` serves a fresh copy of the seeded store, so every demo starts at the same point.
 - All ports are published on `127.0.0.1` only. If 8000 is taken, run `CONTEXT_PORT=8800 docker compose up`. `RELATE_HTTP` and `RELATE_BOLT` work the same way.
@@ -94,22 +96,29 @@ cp .env.example .env
 # 4. Start relate + context service + 3 agents (Ctrl-C stops everything)
 scripts/dev_up.sh                # or: scripts/dev_up.sh --no-agents
 
-# 5. Open the console and press "Run scenario"
+# 5. Open the console: "Watch it" for the replay, or "Run it live"
 open http://127.0.0.1:8000/
 ```
 
 Use `127.0.0.1`, not `localhost`: on some Macs `localhost` resolves to IPv6 first, where another service may be listening.
 
-**The console** is one static page served by the context service. It has no build step and no CDN, so it works offline. It shows:
+## The console
 
-- **Story strip.** The five beats of the scenario light up as the agents write. In baseline, beat 4 turns red ("Conflict").
-- **Timeline.** One lane per agent, in store order (`seq`). A rejected write gets a red card that says what the agent read and which write made that read stale. Hover the link to highlight that write.
-- **Flights.** The live flight board, with each flight's version (`ctx_seq`).
+One static page served by the context service. It has no build step and no CDN (the Geist font and Phosphor icons are vendored under `ui/assets/`), so it works offline. It has two views and a guided replay.
+
+**Story view (the default)** is for someone who has never seen an airline ops desk. A narrator line under the header says in plain English what just happened. There are no ids and no jargon: agents are the Operator, Aircraft planner, Crew scheduler and Passenger desk, and a few terms (Relate, version, rebook) show a one-sentence explanation on hover or keyboard focus. **Technical view** (header switch, or `#view=technical`) adds the ids, graph versions, read chips and the exact Cypher: for each refused write, the guard clause with its numbers filled in (`ctx_seq <= base_seq` becomes `5 <= 3`, which is false).
+
+- **Story strip.** The five beats of the scenario light up as the agents write. In baseline, beat 4 turns red ("Clash" in Story, "Conflict" in Technical).
+- **Timeline | Graph.** The timeline has one lane per agent, in store order. In Technical view each model read is a small chip placed at the graph version it saw, so you can see that Sam's read predates the cancellation. The Graph tab (`#tab=graph`) draws the same writes as the nodes and relationships Relate stores.
+- **Flights.** The live flight board, with each flight's version (`ctx_seq`) in Technical view.
 - **Why?** On any decision, traces it through the graph to the facts and the agents that reported them.
+- **Summary.** After the last replay step (or once a live run goes quiet), a card contrasts the two modes: what happened to each passenger with and without Relate's check.
 
-The **Shared context / Baseline** toggle applies to the next run. `/#why=D2` opens a decision's trace on load, which is handy for recordings.
+**Replay.** **Watch it** (or `#replay=shared` / `#replay=baseline`) steps through a committed recording of a real live run (`ui/replay-shared.json`, `ui/replay-baseline.json`, served at `GET /replay/{mode}`). **Back**, **Next** (arrow keys), **Autoplay** (space) and **Exit replay** (Esc) drive it, and the badge **Replay of a recorded live run** stays visible. The live event stream is closed while a replay plays, so nothing needs to be running except the context service. Re-record with `scripts/rehearse.py --record ui/replay-shared.json` (see Rehearse below).
 
-Prefer a terminal? `uv run python scripts/watch_events.py` tails the same stream, and this is the trigger the console sends:
+**Run it live** and the **On / Off** (Technical: **Shared context / Baseline**) toggle need agents. The toggle applies to the next run. `/#why=D2` opens a decision's trace on load, which is handy for recordings (Priya's rebooking is D2 in the committed recordings; read the id off beat 05 in a live run, because ids can differ).
+
+Prefer a terminal? `uv run python scripts/watch_events.py` tails the same stream (`--replay` prints this epoch's earlier events first, `--url` points it at another port), and this is the trigger the console sends:
 
 ```bash
 curl -s 127.0.0.1:8000/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-type: application/json' \
@@ -118,18 +127,64 @@ curl -s 127.0.0.1:8000/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-typ
 
 Switch modes with `curl -X POST 127.0.0.1:8000/admin/mode -d '{"mode":"baseline"}' -H 'content-type: application/json'`. Reset the store with `curl -X POST 127.0.0.1:8000/admin/reset`. A reset increments the store's `epoch`, so writes still in flight from before the reset are rejected.
 
+Other endpoints the console uses: `GET /queries` (the Cypher of every named query and the three guarded writes), `GET /admin/history` (this epoch's events), `GET /healthz` (includes which agents have called lately) and `GET /metrics`.
+
 **Tests** don't need an API key. They start a real `relate serve` on a temporary copy of the store:
 
 ```bash
-uv run pytest       # 21 tests: the full incident replay, baseline, negative paths, the agent tool loop with a mocked model
+uv run pytest            # 50 tests: the full incident replay, baseline, negative paths, read events, the agent tool loop with a mocked model, compose config, UI assets
+node --test tests/ui/    # 76 tests: the console's reducer, copy, graph layout and replay logic (pytest runs this too)
 ```
+
+`uv run pytest` must end with 0 skipped. If `bin/relate` (or `node`, for the UI tests) is missing, those tests skip instead of failing.
 
 **Rehearse** (stack running):
 
 ```bash
 uv run python scripts/rehearse.py --mode shared   --runs 10
 uv run python scripts/rehearse.py --mode baseline --runs 10
+# Flags: --url (default http://127.0.0.1:8000), --quiet / --cap (seconds), --store, and two
+# that only write after a fully clean last run:
+#   --record PATH     a replay file for the console, e.g. ui/replay-shared.json
+#   --snapshot PATH   a single-file copy of the store, e.g. examples/after-incident.rl
 ```
+
+Each run sets the mode, resets, posts the operator's delay, waits for the agents to go quiet and reads `/admin/stats`.
+
+## Observability
+
+Optional, and off by default: every observability service sits behind the Compose `obs` profile, so a plain `docker compose up` still starts exactly the five services above.
+
+```bash
+docker compose --profile obs up --build
+```
+
+| URL | What | Login |
+| --- | --- | --- |
+| http://127.0.0.1:3001 | **Grafana**: the Ops Room dashboard (opens as the home page) | none, anonymous viewer |
+| http://127.0.0.1:9090 | **Prometheus**: scrapes the context service and the three agents every 5 s | none |
+| http://127.0.0.1:3000 | **Langfuse**: one trace per model turn | `demo@opsroom.local` / `opsroom-demo` (public demo defaults, local only) |
+
+All ports are on `127.0.0.1` only. If one is taken, set `GRAFANA_PORT`, `PROMETHEUS_PORT` or `LANGFUSE_PORT` (for example `LANGFUSE_PORT=13000 docker compose --profile obs up`). Langfuse also starts a worker, Postgres, ClickHouse, Redis and MinIO; those are not published. The first `up` pulls several large images.
+
+**To get traces, uncomment the two `LANGFUSE_INIT_PROJECT_*` lines in `.env`** (`LANGFUSE_INIT_PROJECT_PUBLIC_KEY` and `LANGFUSE_INIT_PROJECT_SECRET_KEY`). Langfuse creates its project from those keys on first start, and the agents use the same two values to send traces. They are commented out by default so a plain `cp .env.example .env` never makes the agents probe a Langfuse that isn't running. Without the keys the agents use a no-op tracer, and Prometheus and Grafana work regardless. A trace is named `turn:<role>` (for example `turn:passenger`) and holds one generation per model call and one span per tool call, so the refused `record_decision` shows up as a span whose output says `stale_write`.
+
+Grafana panels, and the question each one answers:
+
+| Panel | Question |
+| --- | --- |
+| Outdated writes blocked, by agent | Which agent tried to act on stale information, and did Relate stop it? |
+| Conflicting actions, by mode | Did anything bad get written? Shared mode should stay at 0; baseline shows the clash. |
+| Reads, by agent and query | What is each agent asking the graph? |
+| Read to write lag (average seqs behind) | How far behind the graph was an agent when it wrote? |
+| Tool latency p50 / p95, by tool | How fast is the context service, per tool, since it started? |
+| Relate time p95 (ms), by query | How long does Relate take per statement? |
+| Agent turns, by role | How many model turns did each agent take? |
+| Agent tool calls, by outcome | Which tool calls succeeded, and which came back with an error? |
+| Agent tokens, by role and type | What is each agent costing in model tokens? |
+| End-of-turn nudges, by role | How often did the harness have to re-prompt the passenger desk? |
+
+The Prometheus config is Compose-only. Natively, the context service serves `/metrics` on its own port, and each agent serves its own on `METRICS_PORT` when that is set.
 
 ## Where the data lives
 
@@ -198,11 +253,14 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 | `RELATE_URL` | context service (native only; Compose sets it) | `http://127.0.0.1:7474` |
 | `CONTEXT_URL` | agents (native only; Compose sets it) | `http://127.0.0.1:8000` |
 | `CONTEXT_PORT`, `RELATE_HTTP`, `RELATE_BOLT` | published ports | 8000 / 7474 / 7687 |
-| `LLM_API_KEY`, `LLM_MODEL` | agents | — (required) |
+| `LLM_API_KEY`, `LLM_MODEL` | agents | — (required to run live; not needed for replay) |
 | `LLM_TEMPERATURE` | agents | unset (some models reject it) |
 | `LLM_TIMEOUT_SECONDS` | agents | 60 |
 | `POLL_SECONDS` / `SETTLE_SECONDS` | agents | 2 / 3 |
 | `DEMO_STAGGER_SECONDS`, `CREW_DECIDE_DELAY_SECONDS` | agents | 10 / 0 |
+| `METRICS_PORT` | agents (Compose sets 9100) | unset: no agent metrics |
+| `LANGFUSE_INIT_PROJECT_PUBLIC_KEY`, `LANGFUSE_INIT_PROJECT_SECRET_KEY` | Langfuse and the agents (`obs` profile) | commented out in `.env.example`; the agents then trace nothing |
+| `GRAFANA_PORT`, `PROMETHEUS_PORT`, `LANGFUSE_PORT` | published `obs` ports | 3001 / 9090 / 3000 |
 
 `dev_up.sh` sets `DO_NOT_TRACK=1`, which turns off the Relate CLI's anonymous telemetry.
 
@@ -210,14 +268,19 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 
 ```
 seed/seed.py               build the pristine store
-context_service/           FastAPI: 5 tools, guard, epoch, SSE /events, /metrics, /admin
+context_service/           FastAPI: 5 tools, epoch, SSE /events, /metrics, /queries, /replay, /admin
   queries.py               every Cypher statement (reads, validation, guarded writes)
   tools_schema.py          the 5 strict tool definitions, shared with the agents
-agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts)
-ui/                        the console: index.html (at /), app.js (DOM, live SSE), state.js (pure reducer), styles.css; the rest at /ui/
-docker-compose.yml, docker/  relate image (pinned, checksum-verified) and one Python image for the service and agents
+agents/                    loop.py (poll → settle → one model turn), llm.py (tool loop), roles.py (prompts),
+                           tracing.py (Langfuse seam, no-op by default), metrics.py (Prometheus on METRICS_PORT)
+ui/                        the console, no build: index.html (at /), app.js (DOM, live SSE, replay), state.js (pure reducer),
+                           copy.js (every Story-view word), graph.js (Graph tab), styles.css, assets/ (vendored fonts and icons),
+                           replay-shared.json and replay-baseline.json (recordings of real live runs); the rest at /ui/
+docker-compose.yml, docker/  relate image (pinned, checksum-verified), one Python image for the service and agents,
+                           and docker/obs/ (Prometheus config, Grafana provisioning and dashboard) for the obs profile
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
-tests/                     replay + negative paths against a real relate serve; mocked-model loop
+docs/                      demo-shot-list.md, devpost.md, img/console.png
+tests/                     replay + negative paths against a real relate serve; mocked-model loop; tests/ui/ for the console (node --test)
 ops-room-design-document.md  the full design, with revision notes for where the build differs
 ```
 
@@ -225,7 +288,7 @@ ops-room-design-document.md  the full design, with revision notes for where the 
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console, Docker Compose, 21 tests | Demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console with Story and Technical views, guided replay of recorded runs, optional Prometheus, Grafana and Langfuse (`obs` profile), 50 Python and 76 UI tests | Demo video |
 
 ## License
 

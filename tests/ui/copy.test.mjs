@@ -282,7 +282,7 @@ test("whyStory explains Priya's move from two reporters", () => {
     { decided_by: "passenger", action: D3.text, fact: "K2", because: K2.text, reported_by: "aircraft" },
   ];
   const t = whyStory(rows, D3);
-  assert.match(t, /^Priya was moved because: F12 was 90 min late \(reported by the operator\) and F34 was also late \(reported by the aircraft planner\)\./);
+  assert.match(t, /^Priya was moved\. Why: F12 was 90 min late \(reported by the operator\)\. F34 was also late \(reported by the aircraft planner\)\. /);
   assert.match(t, /The passenger desk never spoke to either; it read their reports from the graph\./);
   clean(t, "whyStory");
 });
