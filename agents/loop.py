@@ -29,6 +29,15 @@ def llm_configured(env: Mapping[str, str]) -> bool:
     return bool(env.get("LLM_API_KEY", "").strip() and env.get("LLM_MODEL", "").strip())
 
 
+def turn_view(everything: Mapping, role: str) -> tuple[list[dict], int]:
+    """What the model is shown for a turn: every change by other agents in the per-turn
+    since_seq=0 snapshot, and that snapshot's own latest_seq. The service sets the agent's
+    base_seq clamp to this read, so the model must be shown exactly what this read returned,
+    not an earlier settle-loop read."""
+    seen = [c for c in everything.get("changes", []) if c.get("by") != role]
+    return seen, everything["latest_seq"]
+
+
 def main() -> None:
     role = os.environ["ROLE"]
     logging.basicConfig(level=logging.INFO, format=f"%(asctime)s {role:<9} %(message)s",
@@ -81,12 +90,11 @@ def main() -> None:
                 # this epoch, so e.g. the passenger agent can cite the operator's K1 even though K1
                 # alone never wakes it (and last_seq already moved past it).
                 everything = executor.http.post("/tools/changes_since", json={"since_seq": 0}, headers=HARNESS_HEADERS).json()
-                seen = [c for c in everything.get("changes", []) if c.get("by") != role
-                        and c.get("seq", 0) <= res["latest_seq"]]
+                seen, turn_seq = turn_view(everything, role)
                 TURNS.labels(role).inc()
-                n = model.run_model_with_tools(prompt, render(seen, res["latest_seq"]), executor, epoch,
+                n = model.run_model_with_tools(prompt, render(seen, turn_seq), executor, epoch,
                                                role=role, mode=res.get("mode"),
-                                               latest_seq=res["latest_seq"], tracer=tracer)
+                                               latest_seq=turn_seq, tracer=tracer)
                 log.info("turn done, %d tool calls", n)
             last_seq = res["latest_seq"]
         except httpx.HTTPError as e:

@@ -8,6 +8,8 @@ import httpx
 from openai import OpenAI
 
 from agents.llm import ModelClient
+from agents.loop import turn_view
+from agents.roles import render
 
 
 def _resp(output: list[dict]) -> dict:
@@ -184,3 +186,19 @@ def test_nudge_is_traced_as_event():
     ModelClient(client=client, model="m").run_model_with_tools(
         "sys", "changes", NudgingExecutor(), tracer=tracer)
     assert tracer.turns[0][2].events == ["end_of_turn_check"]
+
+
+def test_turn_view_comes_from_the_per_turn_read():
+    # The settle loop's last relevant read was at seq 5, but the per-turn since_seq=0 read
+    # happened later, at seq 7. The service clamps base_seq to that later read, so the model
+    # must be shown it: latest_seq 7 and the seq 6 and 7 changes, not a view cut at 5.
+    everything = {"latest_seq": 7, "changes": [
+        {"id": "K1", "seq": 3, "by": "operator"},
+        {"id": "F5", "seq": 5, "by": "aircraft"},
+        {"id": "F6", "seq": 6, "by": "crew"},
+        {"id": "D1", "seq": 7, "by": "aircraft"},
+    ]}
+    seen, latest = turn_view(everything, "crew")
+    assert latest == 7
+    assert [c["id"] for c in seen] == ["K1", "F5", "D1"]  # own change F6 dropped, later ones kept
+    assert "latest_seq=7" in render(seen, latest)
