@@ -17,8 +17,8 @@ import { AGENTS, PEOPLE } from "./copy.js";
 export const WIDTH = 1000;
 const TOP = 46, PITCH = 52, MIN_ROWS = 10, BOTTOM = 14;
 const AG = { cx: 98, w: 164, h: 36 };    // agents
-const FA = { cx: 390, w: 176, h: 34 };   // facts
-const DE = { cx: 430, w: 176, h: 34 };   // decisions sit a little to the right of the facts
+const FA = { cx: 396, w: 216, h: 34 };   // facts
+const DE = { cx: 432, w: 216, h: 34 };   // decisions sit a little to the right of the facts
 const FL = { cx: 912, w: 140, h: 42 };   // flights
 export const COLUMNS = { agent: AG, fact: FA, decision: DE, flight: FL };
 
@@ -27,7 +27,12 @@ const DECISION_WORDS = { cancel_flight: "Cancel flight", hold_flight: "Hold flig
 const str = (v) => (typeof v === "string" && v ? v : null);
 const rowY = (i) => TOP + i * PITCH + PITCH / 2;
 
+// "F34 · 90 min late": every write names its flight, so the label still says it when Why? dims the flights.
 function itemLabel(e) {
+  const fl = flightOf(e);
+  return fl ? `${fl} · ${itemWords(e)}` : itemWords(e);
+}
+function itemWords(e) {
   if (e.type === "Fact") {
     if (e.kind === "delay" && Number.isFinite(e.minutes) && e.minutes > 0) return `${e.minutes} min late`;
     return FACT_WORDS[e.kind] || "Report";
@@ -39,7 +44,7 @@ function itemLabel(e) {
   return DECISION_WORDS[e.kind] || "Decision";
 }
 const agentLabel = (id) => (Object.prototype.hasOwnProperty.call(AGENTS, id) ? AGENTS[id].name : id);
-const flightOf = (e) => str(e.flight) || str(e.flight_id);
+function flightOf(e) { return str(e.flight) || str(e.flight_id); }
 
 // The picture of a State: { nodes, edges, rows, height }.
 //   node  { id, kind: agent|fact|decision|flight, x, y (centre), w, h, label, tag?, version?, status?, conflict?, title? }
@@ -226,6 +231,7 @@ export function renderGraph(svg, g, highlight) {
   svg.setAttribute("viewBox", `0 0 ${WIDTH} ${g.height}`);
   svg.classList.toggle("has-hl", !!hl);
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const visible = svg.getClientRects().length > 0;  // false while the Graph tab is hidden
 
   for (const e of g.edges) {
     const a = byId.get(e.from), b = byId.get(e.to);
@@ -236,11 +242,14 @@ export function renderGraph(svg, g, highlight) {
     const { outer, inner, fresh } = slot(st, key, st.edges, cls, keep);
     drawEdge(inner, e, a, b);
     if (e.rejected) {
-      // Shown when it first appears, and again when a replay steps back onto it; then it fades out.
-      if (fresh || (e.latest && !outer._latest)) {
-        clearTimeout(outer._timer);
-        outer._gone = false;
-        outer._timer = setTimeout(() => { outer._gone = true; outer.classList.add("gone"); }, FADE_MS);
+      // It (re)appears when it is new, or when a replay steps back onto it. The 4 s fade only counts while the
+      // graph is on screen: a refusal that lands while the Timeline tab shows waits, and if it is still the
+      // latest write when the Graph tab opens, it plays then. Seen too late (newer writes since), it shows faded.
+      if (fresh || (e.latest && !outer._latest)) { clearTimeout(outer._timer); outer._shown = false; outer._gone = false; }
+      if (visible && !outer._shown && !outer._gone) {
+        outer._shown = true;
+        if (fresh || e.latest) outer._timer = setTimeout(() => { outer._gone = true; outer.classList.add("gone"); }, FADE_MS);
+        else outer._gone = true;
       }
       outer._latest = !!e.latest;
       if (outer._gone) outer.classList.add("gone");

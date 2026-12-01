@@ -56,7 +56,29 @@ test("flight nodes carry their version; agents use their display names", () => {
   assert.equal(f56.version, s.flights.F56.ctx_seq);
   assert.equal(f56.status, "cancelled");
   assert.equal(g.nodes.find((n) => n.id === "passenger").label, "Passenger desk");
-  assert.equal(g.nodes.find((n) => n.id === "D2").label, "Rebook Priya");
+  assert.equal(g.nodes.find((n) => n.id === "D2").label, "F34 · Rebook Priya");
+});
+
+test("every report and decision label names its flight", () => {
+  const g = layout(endOf("shared"));
+  const label = (id) => g.nodes.find((n) => n.id === id).label;
+  assert.equal(label("K1"), "F12 · 90 min late");
+  assert.equal(label("K2"), "F34 · 90 min late");
+  assert.equal(label("K3"), "F56 · 90 min late");
+  assert.equal(label("K4"), "F56 · Crew over hours");
+  assert.equal(label("D1"), "F56 · Cancel flight");
+  assert.equal(label("K5"), "F90 · Missed connection");
+  assert.equal(label("K6"), "F60 · Missed connection");
+  assert.equal(label("K7"), "F60 · Note to operator");
+  // The three delay reports no longer read the same.
+  assert.equal(new Set(["K1", "K2", "K3"].map(label)).size, 3);
+  // The refused write's outline names its flight too.
+  assert.equal(g.edges.find((e) => e.rejected).label, "F56 · Rebook Sam");
+});
+
+test("a write without a flight keeps a plain label", () => {
+  const s = { events: [{ type: "Fact", result: "accepted", id: "K1", seq: 1, by: "passenger", kind: "note", flight: null }], flights: {} };
+  assert.equal(layout(s).nodes.find((n) => n.id === "K1").label, "Note to operator");
 });
 
 test("baseline: the clashing rebooking is a stored node with a conflict edge, and nothing is refused", () => {

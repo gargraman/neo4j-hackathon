@@ -59,7 +59,7 @@ function setView(v) {
 setView(view);
 addEventListener("hashchange", () => {
   const v = viewFromUrl(); if (v !== view) { setView(v); render(S); }
-  const t = tabFromUrl(); if (t !== tab) { setTab(t); render(S); }
+  const t = tabFromUrl(); if (t !== tab) { setTab(t); placeSummary(); render(S); }
   const r = replayFromUrl();
   if (r && (!R.file || R.file.mode !== r)) startReplay(r);
   else if (!r && R.file) exitReplay();
@@ -88,7 +88,7 @@ function setTab(t) {
 function pickTab(t) {
   if (t === tab) return;
   if (hashParam("tab")) setHashParam("tab", t === "graph" ? "graph" : null);
-  setTab(t); render(S);
+  setTab(t); placeSummary(); render(S);
 }
 setTab(tab);
 $("tabTimeline").onclick = () => pickTab("timeline");
@@ -178,10 +178,12 @@ const LEGEND_NODES = [
   ["decision", "Decision", "Decision", "An action an agent took"],
   ["flight", "Flight, v = version", "Flight, v = ctx_seq", "The version goes up every time an agent writes about this flight"],
 ];
+// Story view says what a line means in plain words; Technical view shows the relationship type Relate stores.
 const LEGEND_EDGES = [
-  ["posted", "POSTED", "An agent wrote a report"], ["made", "MADE", "An agent made a decision"],
-  ["about", "ABOUT", "The report is about this flight"], ["affects", "AFFECTS", "The decision changes this flight"],
-  ["based_on", "BASED_ON", "The reports the decision relied on"], ["rejected", "Refused", "A change Relate refused: nothing was saved"],
+  ["posted", "wrote", "POSTED", "An agent wrote a report"], ["made", "decided", "MADE", "An agent made a decision"],
+  ["about", "about", "ABOUT", "The report is about this flight"], ["affects", "changes", "AFFECTS", "The decision changes this flight"],
+  ["based_on", "relied on", "BASED_ON", "The reports the decision relied on"],
+  ["rejected", "refused, not saved", "refused (no write)", "A change Relate refused: nothing was saved"],
 ];
 function buildLegend() {
   const ul = $("legend");
@@ -190,9 +192,9 @@ function buildLegend() {
     li.append(el("span", `sw sw-${k}`), story(el("span", "", st)), tech(el("span", "", tc)));
     ul.appendChild(li);
   }
-  for (const [k, name, tip] of LEGEND_EDGES) {
+  for (const [k, st, tc, tip] of LEGEND_EDGES) {
     const li = el("li", "lg-edge"); li.title = tip;
-    li.append(el("span", `ln ln-${k}`), el("span", k === "rejected" ? "" : "mono", name));
+    li.append(el("span", `ln ln-${k}`), story(el("span", "", st)), tech(el("span", k === "rejected" ? "" : "mono", tc)));
     ul.appendChild(li);
   }
 }
@@ -924,12 +926,14 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // --------------------------------------------------------------- summary
-// Wide screens: the card ends the timeline, inside its scroller. Narrow screens (one column, the page scrolls):
-// the timeline is wider than the viewport, so the card moves out under main, where it is viewport wide.
+// Wide screens: the card ends the timeline, inside its scroller, or on the Graph tab, under the graph.
+// Narrow screens (one column, the page scrolls): the timeline is wider than the viewport, so the card moves out
+// under main, where it is viewport wide, whichever tab shows.
 const narrowLayout = matchMedia("(max-width: 1100px)");
 function placeSummary() {
   const box = $("summary");
   if (narrowLayout.matches) { if (box.parentElement !== document.body) document.querySelector("main").after(box); }
+  else if (tab === "graph") { if (box.parentElement !== $("graphPane")) $("graph").after(box); }
   else if (box.parentElement !== $("tlBody")) $("rows").after(box);
 }
 placeSummary();

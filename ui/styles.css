@@ -440,6 +440,7 @@ body[data-replay] .mode-seg, body[data-replay] .seg-label, body[data-replay] #re
 .legend .mono { font-size: 11px; letter-spacing: .02em; }
 .legend .lg-node + .lg-edge { margin-left: 10px; }
 .sw { width: 14px; height: 10px; border-radius: 3px; border: 1.25px solid var(--line-2); background: var(--raise); }
+.sw-agent { border-color: var(--muted); }
 .sw-fact { border-color: var(--info-line); background: var(--info-soft); }
 .sw-decision { border-color: var(--accent); background: var(--accent-soft); }
 .sw-flight { border-color: var(--line-2); background: var(--bg); }
@@ -450,8 +451,12 @@ body[data-replay] .mode-seg, body[data-replay] .seg-label, body[data-replay] #re
 .ln-based_on { border-color: var(--info); }
 .ln-rejected { border-top: 1.5px dashed var(--bad); }
 
-.graph-pane { position: relative; min-height: 0; padding: 10px 16px 12px; overflow: auto; }
-#graph { display: block; width: 100%; height: 100%; min-height: 360px; font-family: var(--sans); }
+.graph-pane { position: relative; min-height: 0; padding: 10px 16px 12px; overflow: auto; display: flex; flex-direction: column; }
+#graph { display: block; width: 100%; flex: 1 0 360px; min-height: 360px; font-family: var(--sans); }
+/* The end-of-run summary sits under the graph on this tab (app.js placeSummary) and is scrolled into view.
+   The graph keeps its full size above it (height from the viewBox), rather than shrinking to fit both. */
+.graph-pane .summary { flex: none; margin: 12px 0 8px; }
+.graph-pane:has(.summary:not([hidden])) #graph { flex: none; height: auto; }
 .graph-empty { position: absolute; inset: 40% 0 auto; margin: 0; text-align: center; color: var(--faint); font-size: 14px; }
 @media (max-width: 1100px) { .graph-pane { min-height: 70vh; } }
 
