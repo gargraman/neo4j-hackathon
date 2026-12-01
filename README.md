@@ -15,8 +15,8 @@ Airline disruption control. One delay sets off a chain:
 1. The operator delays flight **F12** by 90 minutes (fact `K1`).
 2. The **aircraft** agent follows the aircraft's rotation. The next two legs, F34 and F56, are late too (`K2`, `K3`).
 3. The **crew** agent sees that crew C7 would go 60 minutes over its 700-minute duty limit on F56. It cancels F56 (`D1`).
-4. The **passenger** agent read the flights *before* that cancellation. It tries to rebook Sam onto F56. **The store rejects the write**: Sam's rebook was based on a read at `seq 3`, but F56 is now at `ctx_seq 5`. The agent re-reads, finds no flight left for Sam, and asks the operator for help.
-5. It rebooks Priya onto F34 to SFO, 17 km from her original destination, Oakland. Asking **Why?** on that decision traces it back through the graph to `K1` (operator) and `K2` (aircraft).
+4. The **passenger** agent read the flights *before* that cancellation. It rebooks Priya onto F34 to SFO, 17 km from her original destination, Oakland (`D2`). Asking **Why?** on that decision traces it back through the graph to `K1` (operator) and `K2` (aircraft).
+5. In the same turn it tries to rebook Sam onto F56 (`D3`). **The store rejects the write**: Sam's rebook was based on a read at `seq 3`, but F56 is now at `ctx_seq 5`. The agent re-reads, finds no flight left for Sam, and asks the operator for help.
 
 In **baseline** mode the same agents run on the same feed with the same timing, but the version guard is off. There, Sam gets rebooked onto the cancelled flight. That is the failure the shared context prevents.
 
@@ -27,7 +27,7 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
 - **What the graph models:** both the world and the agents' shared memory, in one graph.
   - **World:** `Airport` (with a point location), `Flight`, `Aircraft`, `Crew`, `Passenger`, linked by `FROM`/`TO`, `OPERATES`, `NEXT_LEG` (rotations are derived, not typed in), `ASSIGNED_TO`, `BOOKED_ON` and `ORIGINALLY_BOOKED_ON`.
   - **Shared context:** `Agent`, plus `Fact` and `Decision` nodes. They are linked as `(Agent)-[:POSTED]->(Fact)-[:ABOUT]->(Flight)` and `(Agent)-[:MADE]->(Decision)-[:BASED_ON]->(Fact)`. That is why "Why?" is a single graph traversal.
-  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code. Relate's guarded write matches no rows, and the service only labels why: `stale_write` (with `enforced_by: "relate"`) or, for a rebook onto a cancelled or full flight, `flight_unavailable`. The service does no version check of its own before the write.
+  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code. Relate's guarded write matches no rows, and the service only labels why: `stale_write` (with `enforced_by: "relate"`) or, for a rebook onto a cancelled or full flight, `flight_unavailable`. When a decision comes back with no rows, `stale_write` is classified first: `flight_unavailable` is only reported when the read was current. The service does no version check of its own before the write.
 - **What Relate does in the logic:** variable-length rotation paths (`cascade`), duty arithmetic on temporals (`crews_over_limit`), "nearby airport" search with `point.distance` on a point index (`alternatives`), and provenance traversal (`why`).
 
 ```
@@ -177,14 +177,15 @@ Grafana panels, and the question each one answers:
 | Conflicting actions, by mode | Did anything bad get written? Shared mode should stay at 0; baseline shows the clash. |
 | Reads, by agent and query | What is each agent asking the graph? |
 | Read to write lag (average seqs behind) | How far behind the graph was an agent when it wrote? |
-| Tool latency p50 / p95, by tool | How fast is the context service, per tool, since it started? |
+| Tool latency p50, by tool | How fast is the median call to the context service, per tool? |
+| Tool latency p95, by tool | How slow is the slowest 5% of calls, per tool? |
 | Relate time p95 (ms), by query | How long does Relate take per statement? |
 | Agent turns, by role | How many model turns did each agent take? |
 | Agent tool calls, by outcome | Which tool calls succeeded, and which came back with an error? |
 | Agent tokens, by role and type | What is each agent costing in model tokens? |
 | End-of-turn nudges, by role | How often did the harness have to re-prompt the passenger desk? |
 
-The Prometheus config is Compose-only. Natively, the context service serves `/metrics` on its own port, and each agent serves its own on `METRICS_PORT` when that is set.
+The Prometheus config is Compose-only. Natively, the context service serves `/metrics` on its own port, and each agent serves its own on `METRICS_PORT` when that is set. On the native `dev_up.sh` stack all three agents inherit the same `METRICS_PORT`, so only one of them can bind it; the others log a warning and run without metrics. Compose gives each agent its own container, so all three work there.
 
 ## Where the data lives
 
@@ -236,12 +237,12 @@ Guards the service enforces no matter what the model sends:
 
 ## Rehearsal results
 
-These are live runs with `gpt-5-mini`, from Nov 25, 2026. A run where no agent acted after the first fact counts as **void** and is left out. Every void run was the laptop sleeping, not the system.
+These are live runs with `gpt-5-mini`, from Dec 1, 2026, with the stale-write guard in the Cypher. A run where no agent acted after the first fact counts as **void** and is left out; none was recorded in this set. Shared is 3 runs from the Task 12 pass plus 2 after the per-turn-read fix, baseline 3 plus 1. A first set on Nov 25, before the guard moved into the Cypher, went 7/7 shared and 10/10 baseline (3 void, all the laptop sleeping).
 
 | Mode | Valid runs | Result |
 | --- | --- | --- |
-| shared (guard on) | 7 (3 void) | **7/7 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Priya rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
-| baseline (guard off) | 10 | **10/10** runs with exactly one conflicting action (Sam rebooked onto the cancelled F56) |
+| shared (guard on) | 5 | **5/5 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Priya rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
+| baseline (guard off) | 4 | **4/4** runs with exactly one conflicting action (Sam rebooked onto the cancelled F56) |
 
 A *conflicting action* is a decision whose target flight was already cancelled or full when it was written. The service counts these in both modes (`/admin/stats`, `/metrics`).
 
@@ -258,7 +259,7 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 | `LLM_TIMEOUT_SECONDS` | agents | 60 |
 | `POLL_SECONDS` / `SETTLE_SECONDS` | agents | 2 / 3 |
 | `DEMO_STAGGER_SECONDS`, `CREW_DECIDE_DELAY_SECONDS` | agents | 10 / 0 |
-| `METRICS_PORT` | agents (Compose sets 9100) | unset: no agent metrics |
+| `METRICS_PORT` | agents (Compose sets 9100) | unset: no agent metrics. Native: only one agent can bind a given port |
 | `LANGFUSE_INIT_PROJECT_PUBLIC_KEY`, `LANGFUSE_INIT_PROJECT_SECRET_KEY` | Langfuse and the agents (`obs` profile) | commented out in `.env.example`; the agents then trace nothing |
 | `GRAFANA_PORT`, `PROMETHEUS_PORT`, `LANGFUSE_PORT` | published `obs` ports | 3001 / 9090 / 3000 |
 
