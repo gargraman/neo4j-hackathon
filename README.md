@@ -47,6 +47,8 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
             └─────────────────┘
 ```
 
+For the developer view (component roles, invariants, the guarded write path, agent runtime and flows, with diagrams), see [`docs/architecture/`](docs/architecture/README.md).
+
 **Agents** use the OpenAI Responses API with strict function tools. They see only the five tools:
 
 - reads: `changes_since`, `get_context`, `run_query`
@@ -280,7 +282,8 @@ ui/                        the console, no build: index.html (at /), app.js (DOM
 docker-compose.yml, docker/  relate image (pinned, checksum-verified), one Python image for the service and agents,
                            and docker/obs/ (Prometheus config, Grafana provisioning and dashboard) for the obs profile
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
-docs/                      demo-shot-list.md, devpost.md, img/console.png
+docs/                      architecture/ (component map, data model, guarded writes, agents, flows, deployment),
+                           demo-shot-list.md, devpost.md, img/console.png
 tests/                     replay + negative paths against a real relate serve; mocked-model loop; tests/ui/ for the console (node --test)
 ops-room-design-document.md  the full design, with revision notes for where the build differs
 ```

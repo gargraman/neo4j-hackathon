@@ -32,6 +32,8 @@ uv run python scripts/watch_events.py     # tail the SSE event stream
 
 ## Architecture
 
+Diagrams and per-component detail live in `docs/architecture/` (start at its `README.md`). Keep them in step when you change a flow, an invariant or the data model.
+
 ```
 agents (3 processes, ROLE=aircraft|crew|passenger)
    │ HTTP: 5 tools, X-Agent-Id + X-Epoch headers
