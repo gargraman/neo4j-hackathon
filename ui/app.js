@@ -7,7 +7,10 @@
 // Replay ("Watch it", #replay=shared|baseline) steps through a recorded live run with the live stream closed:
 // every step is replayTo(file, n), so Back is a fresh fold. The end-of-run summary shows after the last step
 // of a replay and once a live run goes quiet, contrasting it with the recording of the other mode.
+// The main area shows the timeline or (#tab=graph) the Graph tab: graph.js draws the same state as Relate's nodes
+// and relationships, re-drawn from state on every render, so Back in a replay simply loses the later nodes.
 import { initialState, applyEvent, readBands, replayTo } from "./state.js";
+import { layout, renderGraph, highlightFor } from "./graph.js";
 import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
@@ -56,6 +59,7 @@ function setView(v) {
 setView(view);
 addEventListener("hashchange", () => {
   const v = viewFromUrl(); if (v !== view) { setView(v); render(S); }
+  const t = tabFromUrl(); if (t !== tab) { setTab(t); render(S); }
   const r = replayFromUrl();
   if (r && (!R.file || R.file.mode !== r)) startReplay(r);
   else if (!r && R.file) exitReplay();
@@ -68,6 +72,38 @@ function pickView(v) {
 }
 $("viewStory").onclick = () => pickView("story");
 $("viewTech").onclick = () => pickView("technical");
+
+// Timeline | Graph, remembered like the view. #tab=graph in the address wins, for demos.
+function tabFromUrl() { return (hashParam("tab") || store.get("opsroom-tab")) === "graph" ? "graph" : "timeline"; }
+let tab = tabFromUrl();
+function setTab(t) {
+  tab = t;
+  document.body.dataset.tab = t;
+  store.set("opsroom-tab", t);
+  $("tabTimeline").setAttribute("aria-pressed", String(t === "timeline"));
+  $("tabGraph").setAttribute("aria-pressed", String(t === "graph"));
+  $("tlHead").hidden = $("tlBody").hidden = t === "graph";
+  $("graphPane").hidden = $("legend").hidden = t !== "graph";
+}
+function pickTab(t) {
+  if (t === tab) return;
+  if (hashParam("tab")) setHashParam("tab", t === "graph" ? "graph" : null);
+  setTab(t); render(S);
+}
+setTab(tab);
+$("tabTimeline").onclick = () => pickTab("timeline");
+$("tabGraph").onclick = () => pickTab("graph");
+// A decision node in the graph opens its Why?, like the button on its timeline card.
+function whyFromGraph(ev) {
+  const node = ev.target.closest && ev.target.closest(".gn-decision");
+  if (!node) return;
+  if (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ") return;
+  ev.preventDefault();
+  const e = whyTarget(S, node.dataset.id);
+  if (e) showWhy(e);
+}
+$("graph").addEventListener("click", whyFromGraph);
+$("graph").addEventListener("keydown", whyFromGraph);
 
 // ------------------------------------------------------------------ theme
 const root = document.documentElement;
@@ -132,6 +168,40 @@ function buildStatic() {
     cell.append(name, job);
     head.appendChild(cell);
   }
+  buildLegend();
+}
+
+// The Graph tab's key: short names in the picture, what they mean here.
+const LEGEND_NODES = [
+  ["agent", "Agent", "Agent", "One of the three agents, or the operator"],
+  ["fact", "Report", "Fact", "Something an agent saw and wrote down"],
+  ["decision", "Decision", "Decision", "An action an agent took"],
+  ["flight", "Flight, v = version", "Flight, v = ctx_seq", "The version goes up every time an agent writes about this flight"],
+];
+const LEGEND_EDGES = [
+  ["posted", "POSTED", "An agent wrote a report"], ["made", "MADE", "An agent made a decision"],
+  ["about", "ABOUT", "The report is about this flight"], ["affects", "AFFECTS", "The decision changes this flight"],
+  ["based_on", "BASED_ON", "The reports the decision relied on"], ["rejected", "Refused", "A change Relate refused: nothing was saved"],
+];
+function buildLegend() {
+  const ul = $("legend");
+  for (const [k, st, tc, tip] of LEGEND_NODES) {
+    const li = el("li", "lg-node"); li.title = tip;
+    li.append(el("span", `sw sw-${k}`), story(el("span", "", st)), tech(el("span", "", tc)));
+    ul.appendChild(li);
+  }
+  for (const [k, name, tip] of LEGEND_EDGES) {
+    const li = el("li", "lg-edge"); li.title = tip;
+    li.append(el("span", `ln ln-${k}`), el("span", k === "rejected" ? "" : "mono", name));
+    ul.appendChild(li);
+  }
+}
+
+// The Graph tab, drawn from state like everything else. Why? lights up its decision's path.
+function renderGraphView(s) {
+  const g = layout(s);
+  renderGraph($("graph"), g, ui.whyId ? highlightFor(s, ui.whyId) : null);
+  $("graphEmpty").hidden = g.nodes.length > 0;
 }
 
 // ----------------------------------------------------------------- render
@@ -140,6 +210,7 @@ function render(s) {
   renderStats(s);
   if (seeded) renderFlights(s);
   renderTimeline(s);
+  renderGraphView(s);
   fillGuards();
   renderStory(s);
   renderNarrator(s);
@@ -652,10 +723,12 @@ function renderWhyEmpty() {
   box.append(p1, p2);
   document.querySelectorAll(".why-btn").forEach((b) => b.setAttribute("aria-pressed", "false"));
   document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
+  renderGraphView(S);
 }
 async function showWhy(e) {
   if (ui.whyId === e.id) { ui.whyId = null; renderWhyEmpty(); return; }
   ui.whyId = e.id; ui.whyFacts = [];
+  renderGraphView(S);
   document.querySelectorAll(".why-btn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.why === e.id)));
   document.querySelectorAll(".card.hl").forEach((c) => c.classList.remove("hl"));
   const box = $("why");

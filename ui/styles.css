@@ -201,7 +201,8 @@ tr.cancelled td:not(.st) { color: var(--faint); text-decoration: line-through; t
 .skel { height: 12px; border-radius: var(--r-sm); background: var(--raise); margin: 8px 0; }
 
 /* -------------------------------------------------------------- timeline */
-.tl { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; }
+.tl { display: flex; flex-direction: column; min-height: 0; }
+.tl > .tl-body, .tl > .graph-pane { flex: 1; }
 .tl-head, .row, .lanes-bg { display: grid; grid-template-columns: var(--cols); }
 :root { --cols: 44px minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); }
 .tl-head { border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -429,3 +430,80 @@ body[data-replay] .mode-seg, body[data-replay] .seg-label, body[data-replay] #re
 @media (max-width: 1100px) {
   body > .summary { margin: 12px 16px 24px; max-width: calc(100vw - 32px); scroll-margin-top: 200px; }
 }
+
+/* ------------------------------------------------------------- graph tab */
+/* Timeline | Graph switch, with the graph's key beside it. graph.js draws the SVG; colours come from the tokens. */
+.tl-bar { display: flex; align-items: center; gap: 16px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.tl-bar .seg button { padding: 4px 12px; }
+.legend { list-style: none; margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.legend li { display: inline-flex; align-items: center; gap: 6px; cursor: help; white-space: nowrap; }
+.legend .mono { font-size: 11px; letter-spacing: .02em; }
+.legend .lg-node + .lg-edge { margin-left: 10px; }
+.sw { width: 14px; height: 10px; border-radius: 3px; border: 1.25px solid var(--line-2); background: var(--raise); }
+.sw-fact { border-color: var(--info-line); background: var(--info-soft); }
+.sw-decision { border-color: var(--accent); background: var(--accent-soft); }
+.sw-flight { border-color: var(--line-2); background: var(--bg); }
+.ln { width: 22px; height: 0; border-top: 1.5px solid var(--muted); }
+.ln-posted, .ln-about { opacity: .7; }
+.ln-made, .ln-affects { border-color: var(--accent); }
+.ln-about { border-top-style: dotted; border-top-width: 2px; }
+.ln-based_on { border-color: var(--info); }
+.ln-rejected { border-top: 1.5px dashed var(--bad); }
+
+.graph-pane { position: relative; min-height: 0; padding: 10px 16px 12px; overflow: auto; }
+#graph { display: block; width: 100%; height: 100%; min-height: 360px; font-family: var(--sans); }
+.graph-empty { position: absolute; inset: 40% 0 auto; margin: 0; text-align: center; color: var(--faint); font-size: 14px; }
+@media (max-width: 1100px) { .graph-pane { min-height: 70vh; } }
+
+.gx-col { font-size: 12px; font-weight: 650; fill: var(--muted); }
+body[data-view="technical"] .gx-col { font-family: var(--mono); font-weight: 500; font-size: 11.5px; }
+
+.gn .gx-base { fill: var(--panel); }
+.gn .gx-skin { stroke-width: 1.25; fill: var(--raise); stroke: var(--line-2); }
+.gn-agent .gx-skin { stroke: var(--muted); }
+.gn-agent .gx-label { font-weight: 650; }
+.gn-fact .gx-skin { fill: var(--info-soft); stroke: var(--info-line); }
+.gn-decision .gx-skin { fill: var(--accent-soft); stroke: var(--accent); }
+.gn-decision.conflict .gx-skin { fill: var(--bad-soft); stroke: var(--bad); }
+.gn-flight .gx-skin { fill: var(--bg); }
+.gn-decision { cursor: pointer; outline: none; }
+.gn-decision:hover .gx-skin, .gn-decision:focus-visible .gx-skin { stroke-width: 2.25; }
+.gx-label { font-size: 13px; font-weight: 550; fill: var(--text); }
+.gx-fl { font-family: var(--mono); font-size: 14px; font-weight: 650; }
+.gx-tag { font-family: var(--mono); font-size: 11.5px; font-weight: 650; fill: var(--muted); }
+.gx-sub { font-size: 11px; fill: var(--muted); }
+.gx-sub.st-cancelled, .gx-clash { fill: var(--bad); font-weight: 650; }
+.gx-clash { font-size: 11px; }
+.gx-badge rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
+.gx-badge text { font-family: var(--mono); font-size: 12px; font-weight: 650; fill: var(--accent); }
+
+.ge .gx-line { fill: none; stroke-width: 1.5; stroke: var(--muted); stroke-opacity: .55; }
+.ge-about .gx-line { stroke-dasharray: 1.5 3.5; stroke-linecap: round; stroke-width: 2; }
+.ge-made .gx-line, .ge-affects .gx-line { stroke: var(--accent); stroke-opacity: .8; }
+.ge-based_on .gx-line { stroke: var(--info); stroke-opacity: .75; }
+.ge-conflict .gx-line { stroke: var(--bad); stroke-opacity: .9; stroke-width: 2; }
+.ge-rejected .gx-line { stroke: var(--bad); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: 6 5; }
+.gx-ghost { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.gx-ghost-t { font-size: 12px; font-weight: 650; fill: var(--bad); }
+body[data-view="technical"] .gx-ghost-t { font-family: var(--mono); font-size: 11px; }
+.gm path { fill: var(--muted); }
+.gm-accent path { fill: var(--accent); }
+.gm-info path { fill: var(--info); }
+.gm-bad path { fill: var(--bad); }
+
+/* Only opacity and transform move. The global reduced-motion rule stops the animations and transitions. */
+.gn, .ge { transition: opacity .25s; }
+.ge-rejected .gx-line, .ge-rejected .gx-ghost, .ge-rejected .gx-ghost-t { transition: opacity .8s; }
+.ge.gone { pointer-events: none; }
+.ge.gone .gx-line { opacity: 0; }
+.ge.gone .gx-ghost, .ge.gone .gx-ghost-t { opacity: .35; }
+.gn .gx-enter { animation: genter .35s ease-out both; }
+.ge .gx-enter { animation: gfade .35s ease-out both; }
+@keyframes genter { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@keyframes gfade { from { opacity: 0; } to { opacity: 1; } }
+.gx-tick { transform-box: fill-box; transform-origin: center; animation: gtick .5s ease-out; }
+@keyframes gtick { from { transform: scale(1.35); opacity: .4; } to { transform: none; opacity: 1; } }
+/* Why?: the decision's path stays, the rest steps back. */
+#graph.has-hl .gn:not(.hl), #graph.has-hl .ge:not(.hl) { opacity: .18; }
+#graph.has-hl .ge.hl .gx-line { stroke-opacity: 1; stroke-width: 2.25; }
+#graph.has-hl .gn.hl .gx-skin { stroke-width: 2; }

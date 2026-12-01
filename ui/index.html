@@ -11,6 +11,7 @@
   Actions: /admin/mode, /admin/reset, /tools/post_fact (as the operator), /tools/run_query why.
   Replay: "Watch it" or #replay=shared|baseline steps through ui/replay-*.json (GET /replay/{mode}) with the live stream closed.
   /healthz lists the connected agents; Run it live shows only when there are some.
+  Main area: Timeline (default) or Graph (#tab=graph): graph.js draws the same state as the nodes and relationships Relate stores.
   Views: Story (default) and Technical (#view=technical, or the header switch). Technical also fetches GET /queries once. Elements marked data-tech show only in Technical,
   data-story only in Story.
 -->
@@ -113,6 +114,13 @@
   </aside>
 
   <section class="tl" aria-label="Everything the agents wrote to the shared graph">
+    <div class="tl-bar">
+      <div class="seg" role="group" aria-label="Show as">
+        <button type="button" id="tabTimeline" aria-pressed="true" title="Every write, one row each, in each agent's lane">Timeline</button>
+        <button type="button" id="tabGraph" aria-pressed="false" title="The same writes drawn as the graph Relate stores">Graph</button>
+      </div>
+      <ul class="legend" id="legend" aria-label="Graph legend"></ul>
+    </div>
     <ol class="how" id="how" data-state="empty" aria-label="How it works"></ol>
     <div class="tl-head" id="tlHead">
       <div class="g"><span class="working" id="working" hidden title="Agents are working"><span class="dot"></span></span></div>
@@ -137,6 +145,10 @@
           </ol>
         </div>
       </div>
+    </div>
+    <div class="graph-pane" id="graphPane" hidden>
+      <svg id="graph" preserveAspectRatio="xMidYMin meet"></svg>
+      <p class="graph-empty" id="graphEmpty">Nothing written yet. The graph fills in as the agents write.</p>
     </div>
   </section>
 </main>
