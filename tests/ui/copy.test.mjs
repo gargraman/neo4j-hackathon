@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initialState, applyEvent, replayTo } from "../../ui/state.js";
-import { AGENTS, PEOPLE, CITIES, FLIGHTS as NAMED, flightName, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption, whyTarget } from "../../ui/copy.js";
+import { AGENTS, PEOPLE, CITIES, FLIGHTS as NAMED, flightName, flightTime, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption, whyTarget } from "../../ui/copy.js";
 
 // The committed recordings of real live runs. Story tests read them; ids are never assumed, only derived.
 const recording = (mode) => JSON.parse(readFileSync(new URL(`../../ui/replay-${mode}.json`, import.meta.url), "utf8"));
@@ -315,6 +315,12 @@ test("every flight on the board has a Story name, said the way people say it", (
   ]);
   // Each name is unique, so a sentence never leaves a viewer guessing which flight it means.
   assert.equal(new Set(FLIGHTS.map((f) => flightName(f.id))).size, FLIGHTS.length);
+});
+
+test("flightTime is the short form for tight spaces", () => {
+  assert.deepEqual(FLIGHTS.map((f) => flightTime(f.id)), ["8:00 am", "11:15 am", "2:30 pm", "3:00 pm", "12:15 pm", "2:15 pm"]);
+  assert.equal(flightTime("F99"), "F99");
+  assert.equal(flightTime(null), "a flight");
 });
 
 test("flightName falls back without inventing a name", () => {

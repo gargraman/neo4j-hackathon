@@ -4,9 +4,9 @@ Three AI agents handle an airline delay together. They never message each other.
 
 > Status: backend, agents, live console, guided replay and an optional observability stack are built and rehearsed. See [Status](#status).
 
-![The Ops Room console in Story view, stepping through a recorded shared-mode run: a plain-English line says what just happened, the five story beats are lit, and Sam's rebooking onto the cancelled F56 is shown as blocked by Relate](docs/img/console.png)
+![The Ops Room console in Story view, stepping through a recorded shared-mode run: a plain-English line says what just happened, the five story beats are lit, and Sam's rebooking onto the cancelled 2:30 pm to Seattle (F56) is shown as blocked by Relate](docs/img/console.png)
 
-*The console in Story view, partway through the recorded shared-mode run (`gpt-5-mini`), at the step where Relate refuses Sam's rebooking onto F56 because the agent's information is out of date. Nothing is saved.*
+*The console in Story view, partway through the recorded shared-mode run (`gpt-5-mini`), at the step where Relate refuses Sam's rebooking onto the 2:30 pm to Seattle (F56) because the agent's information is out of date. Nothing is saved.*
 
 ## Use case
 

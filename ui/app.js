@@ -11,7 +11,7 @@
 // and relationships, re-drawn from state on every render, so Back in a replay simply loses the later nodes.
 import { initialState, applyEvent, readBands, replayTo } from "./state.js";
 import { layout, renderGraph, highlightFor } from "./graph.js";
-import { AGENTS, PEOPLE, CITIES, FLIGHTS, flightName, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
+import { AGENTS, PEOPLE, CITIES, FLIGHTS, flightName, flightTime, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -272,10 +272,11 @@ function renderFlights(s) {
     if (changed) tr.className = "flash";
     if (f.status === "cancelled") tr.classList.add("cancelled");
 
-    // Story: "2:30 pm to Seattle" over a faint F56, like the route cell's cities over their codes.
+    // Story: "2:30 pm" over a faint F56, like the route cell's cities over their codes. With the route beside it
+    // the row reads "2:30 pm, San Francisco to Seattle", matching "the 2:30 pm to Seattle" in the story.
     const fl = el("td", "fl-cell");
     const named = story(el("span"));
-    named.append(el("b", "", FLIGHTS[f.id] ? flightName(f.id).replace(/^the /, "") : f.id), el("span", "codes", f.id));
+    named.append(el("b", "", FLIGHTS[f.id] ? flightTime(f.id) : f.id), el("span", "codes", f.id));
     fl.append(named, tech(el("b", "mono", f.id)));
     const route = el("td", "route-cell");
     const words = story(el("span"));
@@ -634,9 +635,9 @@ function renderStory(s) {
   set("b1", k1 && "done", tv ? (k1 ? `${k1.id}: ${k1.text}` : "Operator delays F12 by 90 min")
     : (k1 ? cardText(k1, s).title : "The operator reports a late flight"));
   set("b2", casc.length && "done", tv ? (casc.length ? `${casc.map((e) => `${e.id} ${e.flight}`).join(", ")} delayed` : "Aircraft agent delays the next legs")
-    : (casc.length ? `${cap(listOf(casc.map((e) => flightName(e.flight))))} late too` : "The same plane makes later flights late"));
+    : (casc.length ? `${cap(listOf(casc.map((e) => `the ${flightTime(e.flight)}`)))} late too` : "The same plane makes later flights late"));
   set("b3", cancel && "done", tv ? (cancel ? `${cancel.id}: ${cancel.flight} cancelled` : "Crew agent cancels the leg it can't fly")
-    : (cancel ? `${cap(flightName(cancel.flight))} cancelled, the crew would work too long` : "A crew can't legally fly, so a flight is cancelled"));
+    : (cancel ? `The ${flightTime(cancel.flight)} cancelled, the crew would work too long` : "A crew can't legally fly, so a flight is cancelled"));
 
   const b4t = $("b4t");
   b4t.textContent = "";

@@ -23,10 +23,16 @@ export const FLIGHTS = {
 
 // "the 2:30 pm to Seattle" for a seeded flight id. Anything else comes back as given, or "a flight".
 export function flightName(id) {
+  const t = flightTime(id);
+  return FLIGHTS[typeof id === "string" ? id.trim() : ""] ? `the ${t} to ${CITIES[FLIGHTS[id.trim()].dest] || FLIGHTS[id.trim()].dest}` : t;
+}
+
+// The short form for tight spaces (board cell, story beats): "2:30 pm". Same fallbacks as flightName.
+export function flightTime(id) {
   const f = typeof id === "string" ? FLIGHTS[id.trim()] : null;
   if (!f) return typeof id === "string" && id.trim() ? id.trim() : "a flight";
   const [h, m] = f.dep.split(":").map(Number);
-  return `the ${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"} to ${CITIES[f.dest] || f.dest}`;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 }
 // Straight-line distance between airports, from the seeded coordinates (doc revision notes: SFO to OAK is 17 km).
 const KM = { "SFO|OAK": 17, "OAK|SFO": 17 };
