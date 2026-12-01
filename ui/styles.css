@@ -425,3 +425,7 @@ body[data-replay] .mode-seg, body[data-replay] .seg-label, body[data-replay] #re
   .brand { flex-basis: 100%; flex-wrap: wrap; }
   .rp-ctl { flex-wrap: wrap; }
 }
+/* Narrow: the summary sits under main, outside the timeline's width (app.js placeSummary). */
+@media (max-width: 1100px) {
+  body > .summary { margin: 12px 16px 24px; max-width: calc(100vw - 32px); scroll-margin-top: 200px; }
+}

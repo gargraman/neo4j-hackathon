@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initialState, applyEvent, replayTo } from "../../ui/state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption } from "../../ui/copy.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption, whyTarget } from "../../ui/copy.js";
 
 // The committed recordings of real live runs. Story tests read them; ids are never assumed, only derived.
 const recording = (mode) => JSON.parse(readFileSync(new URL(`../../ui/replay-${mode}.json`, import.meta.url), "utf8"));
@@ -450,4 +450,17 @@ test("readCaption ties a read to the refused write only when it is about the sam
     const forSam = !r.args || !r.args.passenger_id || r.args.passenger_id === f.events[i].passenger;
     assert.equal(/can't know F56 will change/.test(t), forSam, t);
   }
+});
+
+test("whyTarget: Why? stays open only while its decision is on screen", () => {
+  const f = FILES.shared;
+  const i = f.events.findIndex((e) => e.type === "Decision" && e.result === "accepted" && e.passenger === "P1");
+  const id = f.events[i].id;
+  assert.equal(whyTarget(replayTo(f, i + 1), id).passenger, "P1", "at the rebook step the decision is there");
+  assert.equal(whyTarget(replayTo(f, f.events.length), id).id, id, "and stays there afterwards");
+  assert.equal(whyTarget(replayTo(f, i), id), null, "one step back, it has not happened yet");
+  const stale = f.events.find((e) => e.result === "rejected");
+  assert.equal(whyTarget(replayTo(f, f.events.length), stale.id), null, "a refused write has no Why?");
+  for (const bad of [undefined, null, {}]) assert.equal(whyTarget(bad, id), null);
+  assert.equal(whyTarget(replayTo(f, f.events.length), null), null);
 });

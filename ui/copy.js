@@ -351,6 +351,14 @@ export function whyStory(rows, decision) {
   return `${subject} because: ${list(parts)}. ${end}`;
 }
 
+// The accepted decision that Why? is showing, if the state still holds it, else null. Stepping a replay back
+// past a decision takes it off screen, and its Why? must go with it.
+export function whyTarget(s, id) {
+  const events = s && Array.isArray(s.events) ? s.events : [];
+  if (!id) return null;
+  return events.find((e) => e && e.type === "Decision" && e.result === "accepted" && e.id === id) || null;
+}
+
 // ---------------------------------------------------------------- summary
 // The end-of-run contrast: one run with Relate's check on (shared), one with it off (baseline). Either may come
 // from a live run or a recording; the words come only from what each run's events say happened.

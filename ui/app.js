@@ -8,7 +8,7 @@
 // every step is replayTo(file, n), so Back is a fresh fold. The end-of-run summary shows after the last step
 // of a replay and once a live run goes quiet, contrasting it with the recording of the other mode.
 import { initialState, applyEvent, readBands, replayTo } from "./state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption } from "./copy.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -733,6 +733,8 @@ function stepNo() { return stepIndices().filter((i) => i < R.n).length; }
 function goTo(n) {
   R.n = Math.max(0, Math.min(R.file.events.length, n));
   S = replayTo(R.file, R.n);
+  // Why? on a decision this step has not reached yet would show evidence from the future.
+  if (ui.whyId && !whyTarget(S, ui.whyId)) { ui.whyId = null; renderWhyEmpty(); }
   render(S);
   const e = R.file.events[R.n - 1];
   if (e && (e.result === "rejected" || e.conflict) && visible(e)) announce(narrate(e, S));
@@ -849,6 +851,16 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // --------------------------------------------------------------- summary
+// Wide screens: the card ends the timeline, inside its scroller. Narrow screens (one column, the page scrolls):
+// the timeline is wider than the viewport, so the card moves out under main, where it is viewport wide.
+const narrowLayout = matchMedia("(max-width: 1100px)");
+function placeSummary() {
+  const box = $("summary");
+  if (narrowLayout.matches) { if (box.parentElement !== document.body) document.querySelector("main").after(box); }
+  else if (box.parentElement !== $("tlBody")) $("rows").after(box);
+}
+placeSummary();
+narrowLayout.addEventListener("change", placeSummary);
 // After the last step of a replay, and once a live run has gone quiet. One side is what is on screen; the
 // other is the recording of the other mode.
 let sumKey = "";
