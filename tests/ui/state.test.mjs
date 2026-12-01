@@ -138,7 +138,7 @@ test("in a baseline run the blocked beat is the conflicting decision", () => {
   assert.equal(s.beats.blocked.conflict, true);
 });
 
-test("a conflicting rebook of Priya does not light the rebooked beat", () => {
+test("a conflicting rebook of Olivia does not light the rebooked beat", () => {
   const s = applyEvent(initialState("shared", FLIGHTS),
     decision("D3", 7, "passenger", "rebook_passenger", "F34", { passenger: "P1", conflict: true }));
   assert.equal(s.beats.rebooked, null);

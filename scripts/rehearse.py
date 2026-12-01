@@ -9,7 +9,7 @@ Per run: set mode, reset, post the operator's F12 delay, wait until no event
 has arrived for --quiet seconds (capped at --cap), then read /admin/stats and
 the event log.
 
-Clean shared run = >=1 stale rejection, 0 conflicts, F56 cancelled, AND Priya (P1)
+Clean shared run = >=1 stale rejection, 0 conflicts, F56 cancelled, AND Olivia (P1)
 rebooked with a `why` that cites the operator's and the aircraft agent's delay facts.
 A run is VOID (excluded from the score, counted separately) when no agent wrote
 anything after K1 - that is an outage (e.g. the model API unreachable), not a result.
@@ -82,15 +82,15 @@ def one_run(c: httpx.Client, url: str, mode: str, quiet: float, cap: float, reco
     decisions = [f"{e['id']}:{e['kind']}:{e['flight']}" for e in events
                  if e["type"] == "Decision" and e["result"] == "accepted"]
     f56 = next(f for f in c.get("/flights").json()["flights"] if f["id"] == "F56")
-    priya = next((e for e in events if e["type"] == "Decision" and e["result"] == "accepted"
+    olivia = next((e for e in events if e["type"] == "Decision" and e["result"] == "accepted"
                   and e["kind"] == "rebook_passenger" and e.get("passenger") == "P1"), None)
     why = []
-    if priya:
-        why = [f"{r['fact']}:{r['reported_by']}" for r in why_rows(c, priya["id"])]
+    if olivia:
+        why = [f"{r['fact']}:{r['reported_by']}" for r in why_rows(c, olivia["id"])]
     reporters = {w.split(":")[1] for w in why}
     result = {
         "void": stats["seq"] <= 1,
-        "priya": f"{priya['id']}->{priya['flight']}" if priya else None,
+        "olivia": f"{olivia['id']}->{olivia['flight']}" if olivia else None,
         "why": why, "why_ok": {"operator", "aircraft"} <= reporters,
         "secs": round(last - t0),
         "seq": stats["seq"], "stale": stats["rejected_stale"], "other_rej": stats["rejected_other"],
@@ -118,7 +118,7 @@ def is_clean(r: dict, mode: str) -> bool:
         return False
     if mode == "shared":
         return bool(r["stale"] >= 1 and r["conflicts"] == 0 and r["f56"] == "cancelled"
-                    and r["priya"] and r["why_ok"])
+                    and r["olivia"] and r["why_ok"])
     return r["conflicts"] >= 1
 
 
@@ -172,15 +172,15 @@ def main() -> None:
         snapshot(results[-1], a.mode, Path(a.store), Path(a.snapshot))
     void = sum(1 for r in results if r["void"])
     valid = [r for r in results if not r["void"]]
-    priya = sum(1 for r in valid if r["priya"])
+    olivia = sum(1 for r in valid if r["olivia"])
     why_ok = sum(1 for r in valid if r["why_ok"])
     print(f"\nvoid runs (no agent activity after K1): {void}")
-    print(f"Priya rebooked: {priya}/{len(valid)}; why cites operator+aircraft: {why_ok}/{len(valid)}")
+    print(f"Olivia rebooked: {olivia}/{len(valid)}; why cites operator+aircraft: {why_ok}/{len(valid)}")
     if a.mode == "shared":
         drift = sum(1 for r in valid if r["stale"] >= 1 and r["conflicts"] == 0 and r["f56"] == "cancelled")
         clean = sum(1 for r in valid if r["stale"] >= 1 and r["conflicts"] == 0
-                    and r["f56"] == "cancelled" and r["priya"] and r["why_ok"])
-        print(f"shared: drift scene {drift}/{len(valid)}; fully clean (drift + Priya + why) {clean}/{len(valid)}")
+                    and r["f56"] == "cancelled" and r["olivia"] and r["why_ok"])
+        print(f"shared: drift scene {drift}/{len(valid)}; fully clean (drift + Olivia + why) {clean}/{len(valid)}")
     else:
         hit = sum(1 for r in valid if r["conflicts"] >= 1)
         print(f"baseline: {hit}/{len(valid)} runs with >=1 conflicting action")

@@ -55,8 +55,10 @@ FLIGHTS = [
 # With 700 the schedule is legal and the 90-min delay pushes F56 to 760 min, over by 60.
 CREWS = [("C7", "05:30", 700, ["F12", "F34", "F56"])]
 
+# Each name starts like the city the person is booked to (Olivia to Oakland, Sam to Seattle).
+# Keep P1 before P9 alphabetically: missed_connections orders by name, and the drift scene relies on it.
 PASSENGERS = [
-    ("P1", "Priya", ["F12", "F90"]),
+    ("P1", "Olivia", ["F12", "F90"]),
     ("P9", "Sam", ["F34", "F60"]),
 ]
 

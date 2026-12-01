@@ -6,23 +6,23 @@
   "commit_ts": 18,
   "node_parts": [
     {
-      "path": "nodes/0-262144-86f3f2a9a943e5ea34003641f442d4c9.parquet",
+      "path": "nodes/0-262144-070ffdca153a409b9eeb7a7faa5e3076.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 23,
-      "bytes": 2160
+      "bytes": 2161
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-2a01372edbe468bf9d9a14efb7b6476e.parquet",
+      "path": "relationships/0-262144-14e99bbbc112270e5f8154cbd2358fe3.parquet",
       "id_lo": 0,
       "id_hi": 262144,
       "rows": 31,
       "bytes": 1658
     }
   ],
-  "bytes_per_node": 93.91304347826087,
+  "bytes_per_node": 93.95652173913044,
   "bytes_per_rel": 53.483870967741936,
   "codec": "parquet",
   "indexes": [

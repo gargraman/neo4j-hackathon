@@ -12,7 +12,7 @@
 // appears; a faint outline stays, so the empty row reads as "something was refused here", not as a gap.
 // renderGraph keeps elements by key across renders, so only new ones fade in, and a state rebuilt by Back
 // (replayTo) simply drops the elements it no longer has.
-import { AGENTS, PEOPLE } from "./copy.js";
+import { AGENTS, PEOPLE, FLIGHTS, flightName } from "./copy.js";
 
 export const WIDTH = 1000;
 const TOP = 46, PITCH = 52, MIN_ROWS = 10, BOTTOM = 14;
@@ -65,7 +65,9 @@ export function layout(s) {
   const flightAt = (id, r) => {
     if (!flights.has(id)) {
       const f = (s && s.flights && s.flights[id]) || {};
+      // The node is the graph's own id; the hover says it the Story way ("the 2:30 pm to Seattle").
       const n = { id, kind: "flight", x: FL.cx, y: rowY(r), w: FL.w, h: FL.h, label: id,
+        ...(FLIGHTS[id] ? { title: `${id}: ${flightName(id)}` } : {}),
         version: Number.isInteger(f.ctx_seq) ? f.ctx_seq : null, status: str(f.status) };
       flights.set(id, n); nodes.push(n);
     }

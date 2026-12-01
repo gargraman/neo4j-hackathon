@@ -72,7 +72,7 @@ The drift scene depends on deliberate staging, which the README discloses under 
 - The passenger agent wakes on the aircraft agent's delay facts and on `cancel_flight` decisions, not on the operator's K1.
 - The crew duty limit is 700 min, so F56 ends up 60 min over.
 
-If you change any of these, the README tables and the expected story (K1→K2/K3→D1 cancel F56→Sam's write rejected→Priya rebooked onto F34) may need updating. `tests/test_replay.py` replays that story without an LLM.
+If you change any of these, the README tables and the expected story (K1→K2/K3→D1 cancel F56→Sam's write rejected→Olivia rebooked onto F34) may need updating. `tests/test_replay.py` replays that story without an LLM.
 
 ## Data
 

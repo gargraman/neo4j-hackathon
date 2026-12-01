@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initialState, applyEvent, replayTo } from "../../ui/state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption, whyTarget } from "../../ui/copy.js";
+import { AGENTS, PEOPLE, CITIES, FLIGHTS as NAMED, flightName, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption, whyTarget } from "../../ui/copy.js";
 
 // The committed recordings of real live runs. Story tests read them; ids are never assumed, only derived.
 const recording = (mode) => JSON.parse(readFileSync(new URL(`../../ui/replay-${mode}.json`, import.meta.url), "utf8"));
@@ -42,7 +42,7 @@ const D2 = { ...base, type: "Decision", result: "rejected", id: "D2", kind: "reb
   text: "rebook Sam onto F56", passenger: "P9", error: "stale_write", base_seq: 3, ctx_seq: 5, flight_id: "F56",
   retryable: true, enforced_by: "relate" };
 const D3 = { ...base, type: "Decision", result: "accepted", id: "D3", seq: 6, kind: "rebook_passenger", by: "passenger",
-  flight: "F34", text: "rebook Priya onto F34 to SFO, 17 km from OAK", passenger: "P1", based_on: ["K1", "K2"], base_seq: 5,
+  flight: "F34", text: "rebook Olivia onto F34 to SFO, 17 km from OAK", passenger: "P1", based_on: ["K1", "K2"], base_seq: 5,
   conflict: false,
   flights_changed: [row("F34", { status: "delayed", delay_min: 90, seats_free: 4, ctx_seq: 6 }), row("F90", { seats_free: 3, ctx_seq: 6 })] };
 const K5 = { ...base, type: "Fact", result: "accepted", id: "K5", seq: 7, kind: "note", by: "passenger", flight: "F60",
@@ -63,7 +63,8 @@ function walk(events) {
 }
 const stateAt = (events, id) => walk(events).find((x) => x.e.id === id).s;
 
-const BAD = [/\b[KD]\d+\b/, /[—–]/, /undefined/, /\bnull\b/, /NaN/, /\[object/];
+// Story names flights by time and city, so a flight id (F56) is as out of place as K1 or D1.
+const BAD = [/\b[KDF]\d+\b/, /[—–]/, /undefined/, /\bnull\b/, /NaN/, /\[object/];
 function clean(str, where) {
   assert.equal(typeof str, "string", `${where}: not a string`);
   assert.ok(str.trim().length > 0, `${where}: empty`);
@@ -73,15 +74,16 @@ function clean(str, where) {
 test("narrate explains the cascade", () => {
   const s = stateAt(SHARED, "K2");
   const line = narrate(K2, s);
-  assert.match(line, /same plane/);
-  assert.match(line, /F34/);
+  assert.match(line, /plane/);
+  assert.match(line, /the 11:15 am to San Francisco/);
+  assert.match(line, /It is late too/);
 });
 
 test("narrate names both late flights once the cascade is complete", () => {
   const line = narrate(K3, stateAt(SHARED, "K3"));
-  assert.match(line, /same plane/);
-  assert.match(line, /F34 and F56/);
-  assert.match(line, /F12/);
+  assert.match(line, /The plane on the 8:00 am to Denver/);
+  assert.match(line, /the 11:15 am to San Francisco and the 2:30 pm to Seattle/);
+  assert.match(line, /Both are late too/);
 });
 
 test("narrate explains Sam's block", () => {
@@ -91,10 +93,10 @@ test("narrate explains Sam's block", () => {
   assert.match(line, /Relate/);
 });
 
-test("narrate explains Priya's rebooking in city names", () => {
+test("narrate explains Olivia's rebooking in city names", () => {
   const line = narrate(D3, stateAt(SHARED, "D3"));
-  assert.match(line, /Priya/);
-  assert.match(line, /F34/);
+  assert.match(line, /Olivia/);
+  assert.match(line, /the 11:15 am to San Francisco/);
   assert.match(line, /San Francisco/);
   assert.match(line, /Oakland/);
 });
@@ -116,11 +118,11 @@ test("recorded shared run: narrate explains Sam's block", () => {
   assert.equal(cardText(e, s).title, "Blocked by Relate: this change was based on old information.");
 });
 
-test("recorded runs: narrate explains Priya's rebooking in city names", () => {
+test("recorded runs: narrate explains Olivia's rebooking in city names", () => {
   for (const f of Object.values(FILES)) {
     const { e, s } = find(f, (x) => x.kind === "rebook_passenger" && x.passenger === "P1" && x.result === "accepted");
     const line = narrate(e, s);
-    for (const re of [/Priya/, /F34/, /San Francisco/, /Oakland/]) assert.match(line, re, `${f.mode}: ${line}`);
+    for (const re of [/Olivia/, /the 11:15 am to San Francisco/, /instead of Oakland/]) assert.match(line, re, `${f.mode}: ${line}`);
   }
 });
 
@@ -167,10 +169,10 @@ test("summary contrasts Sam", () => {
   assert.doesNotMatch(sam.withRelate, /cancelled/i);
 });
 
-test("summary says where Priya ended up, the same either way", () => {
+test("summary says where Olivia ended up, the same either way", () => {
   const { rows } = summary(end(FILES.shared), end(FILES.baseline));
-  const priya = rows.find((r) => /Priya/.test(r.who));
-  assert.ok(priya, "a row for Priya");
+  const priya = rows.find((r) => /Olivia/.test(r.who));
+  assert.ok(priya, "a row for Olivia");
   assert.match(priya.withRelate, /San Francisco/);
   assert.match(priya.withRelate, /17 km from Oakland/);
   assert.equal(priya.without, priya.withRelate);
@@ -276,13 +278,13 @@ test("Sam's note says a person is asked for help", () => {
   assert.match(cardText(K5, s).title, /Sam/);
 });
 
-test("whyStory explains Priya's move from two reporters", () => {
+test("whyStory explains Olivia's move from two reporters", () => {
   const rows = [
     { decided_by: "passenger", action: D3.text, fact: "K1", because: K1.text, reported_by: "operator" },
     { decided_by: "passenger", action: D3.text, fact: "K2", because: K2.text, reported_by: "aircraft" },
   ];
   const t = whyStory(rows, D3);
-  assert.match(t, /^Priya was moved\. Why: F12 was 90 min late \(reported by the operator\)\. F34 was also late \(reported by the aircraft planner\)\. /);
+  assert.match(t, /^Olivia was moved\. Why: The 8:00 am to Denver was 90 min late \(reported by the operator\)\. The 11:15 am to San Francisco was also late \(reported by the aircraft planner\)\. /);
   assert.match(t, /The passenger desk never spoke to either; it read their reports from the graph\./);
   clean(t, "whyStory");
 });
@@ -301,7 +303,24 @@ test("agent names are fixed", () => {
 
 test("every airport on the board has a city name, and every seeded passenger a name", () => {
   for (const f of FLIGHTS) { assert.ok(CITIES[f.origin], f.origin); assert.ok(CITIES[f.dest], f.dest); }
-  assert.deepEqual(PEOPLE, { P1: "Priya", P9: "Sam" });
+  assert.deepEqual(PEOPLE, { P1: "Olivia", P9: "Sam" });
+});
+
+test("every flight on the board has a Story name, said the way people say it", () => {
+  assert.deepEqual(Object.keys(NAMED).sort(), FLIGHTS.map((f) => f.id).sort());
+  for (const f of FLIGHTS) assert.equal(NAMED[f.id].dest, f.dest, f.id);
+  assert.deepEqual(FLIGHTS.map((f) => flightName(f.id)), [
+    "the 8:00 am to Denver", "the 11:15 am to San Francisco", "the 2:30 pm to Seattle",
+    "the 3:00 pm to San Francisco", "the 12:15 pm to Oakland", "the 2:15 pm to Seattle",
+  ]);
+  // Each name is unique, so a sentence never leaves a viewer guessing which flight it means.
+  assert.equal(new Set(FLIGHTS.map((f) => flightName(f.id))).size, FLIGHTS.length);
+});
+
+test("flightName falls back without inventing a name", () => {
+  assert.equal(flightName("F99"), "F99");
+  assert.equal(flightName(" F56 "), "the 2:30 pm to Seattle");
+  for (const v of ["", "  ", null, undefined, 42, {}]) assert.equal(flightName(v), "a flight", String(v));
 });
 
 // The service marks any accepted hold or rebook onto a cancelled or full flight as a conflict, in both modes.
@@ -316,14 +335,14 @@ test("a shared-mode conflict never claims the check was off", () => {
   for (const t of [line, c.title, c.body]) { clean(t, "shared hold"); assert.doesNotMatch(t, /check (is )?off|went through anyway|goes through/i, t); }
   assert.match(line, /already cancelled/);
   assert.match(line, /changes nothing/);
-  assert.equal(c.title, "F56 is held, but it was already cancelled");
+  assert.equal(c.title, "The 2:30 pm to Seattle is held, but it was already cancelled");
 });
 
 test("a baseline conflict says the check was off", () => {
   const e = HOLD("baseline");
   const s = walk([K1, K2, K3, K4, D1, e]).at(-1).s;
   assert.match(narrate(e, s), /check off/);
-  assert.equal(cardText(e, s).title, "F56 is held, but it was already cancelled");
+  assert.equal(cardText(e, s).title, "The 2:30 pm to Seattle is held, but it was already cancelled");
   assert.match(cardText(e, s).body, /check is off/);
   assert.match(cardText(CONFLICT, walk([K1, K2, K3, K4, D1, CONFLICT]).at(-1).s).body, /check is off/);
 });

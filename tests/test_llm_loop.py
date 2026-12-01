@@ -70,7 +70,7 @@ class NudgingExecutor(FakeExecutor):
         if self.nudged:
             return None
         self.nudged = True
-        return "Check before stopping: P1 Priya still unhandled."
+        return "Check before stopping: P1 Olivia still unhandled."
 
 
 def test_end_of_turn_check_gives_one_followup():
@@ -90,7 +90,7 @@ def test_end_of_turn_check_gives_one_followup():
     ex = NudgingExecutor()
     n = ModelClient(client=client, model="m").run_model_with_tools("sys", "changes", ex)
     assert n == 1 and len(requests) == 3  # stopped, nudged once, acted, stopped for good
-    assert requests[1]["input"][-1] == {"role": "user", "content": "Check before stopping: P1 Priya still unhandled."}
+    assert requests[1]["input"][-1] == {"role": "user", "content": "Check before stopping: P1 Olivia still unhandled."}
 
 
 def test_only_the_harness_check_is_tagged_as_harness_read():

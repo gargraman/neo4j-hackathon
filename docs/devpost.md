@@ -39,13 +39,13 @@ Three agents run an airline's disruption desk: **aircraft**, **crew** and **pass
 
 One delay sets off a chain:
 
-1. An operator delays flight F12 by 90 minutes. That's the only human input.
+1. An operator delays flight F12 (the 8:00 am to Denver) by 90 minutes. That's the only human input.
 2. The aircraft agent follows the plane's rotation with a variable-length path query and delays the next two legs.
-3. The crew agent works out that crew C7 would go 60 minutes over its duty limit, so it cancels F56.
+3. The crew agent works out that crew C7 would go 60 minutes over its duty limit, so it cancels F56 (the 2:30 pm to Seattle).
 4. The passenger agent had read the flights *before* that cancellation, and tries to rebook Sam onto F56. **The write is rejected**: it was based on a read at version 3, but F56 is now at version 5. Nothing is written. The agent re-reads, finds no flight that still works for Sam, and asks the operator for help.
-5. It rebooks Priya onto F34, to an airport 17 km from her original destination, found with a `point.distance` query.
+5. It rebooks Olivia onto F34 (the 11:15 am to San Francisco), 17 km from her original destination, Oakland, found with a `point.distance` query.
 
-Ask **Why?** on Priya's rebooking and one graph traversal walks from the decision to the facts it was based on and the agents that reported them. That's evidence from two other agents the passenger agent never spoke to.
+Ask **Why?** on Olivia's rebooking and one graph traversal walks from the decision to the facts it was based on and the agents that reported them. That's evidence from two other agents the passenger agent never spoke to.
 
 **Baseline mode** runs the same agents on the same feed with the same timing, with the version guard switched off. Sam gets booked onto a flight that no longer exists. The live console shows both runs: a swimlane per agent, the five story beats, the flight board with each flight's version, and the Why? trace.
 
@@ -69,7 +69,7 @@ Ask **Why?** on Priya's rebooking and one graph traversal walks from the decisio
 
 ### Accomplishments that we're proud of
 
-- Rehearsed live with real models. Shared mode: **7 of 7** valid runs fully clean (the stale write rejected, zero conflicting actions, Priya rebooked, Why? citing the operator and the aircraft agent). Baseline: **10 of 10** runs with exactly one conflicting action. Void runs, where the laptop slept, are excluded and reported.
+- Rehearsed live with real models. Shared mode: **7 of 7** valid runs fully clean (the stale write rejected, zero conflicting actions, Olivia rebooked, Why? citing the operator and the aircraft agent). Baseline: **10 of 10** runs with exactly one conflicting action. Void runs, where the laptop slept, are excluded and reported.
 - A rejected write leaves nothing in the store. The only trace is in the event stream and the counters, which is exactly what you want.
 - 21 tests that run the full incident against a real `relate serve` with no API key, including the negative paths.
 - Judges can open `examples/after-incident.rl`, a single-file snapshot of the graph after a clean run, without starting anything.

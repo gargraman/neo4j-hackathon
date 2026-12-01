@@ -11,7 +11,7 @@
 // and relationships, re-drawn from state on every render, so Back in a replay simply loses the later nodes.
 import { initialState, applyEvent, readBands, replayTo } from "./state.js";
 import { layout, renderGraph, highlightFor } from "./graph.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
+import { AGENTS, PEOPLE, CITIES, FLIGHTS, flightName, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption, whyTarget } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -230,7 +230,7 @@ function syncControls() {
   $("runBtn2").hidden = !ui.agents;
   $("runBtn").title = $("runBtn2").title = rp ? "A replay is playing. Exit it to run live."
     : !ui.agents ? "No agents are connected. Watch the recorded run instead."
-    : "Start over, then the operator reports F12 is 90 min late";
+    : `Start over, then the operator reports ${flightName(OPERATOR_FACT.flight_id)} is 90 min late`;
   const off = rp ? "A replay is playing. Exit it first." : "";
   $("resetBtn").title = off || "Wipe the shared graph and put the board back to the morning schedule";
   $("watchTop").hidden = rp;
@@ -272,7 +272,11 @@ function renderFlights(s) {
     if (changed) tr.className = "flash";
     if (f.status === "cancelled") tr.classList.add("cancelled");
 
-    const fl = el("td", "mono fl-cell"); fl.appendChild(el("b", "", f.id));
+    // Story: "2:30 pm to Seattle" over a faint F56, like the route cell's cities over their codes.
+    const fl = el("td", "fl-cell");
+    const named = story(el("span"));
+    named.append(el("b", "", FLIGHTS[f.id] ? flightName(f.id).replace(/^the /, "") : f.id), el("span", "codes", f.id));
+    fl.append(named, tech(el("b", "mono", f.id)));
     const route = el("td", "route-cell");
     const words = story(el("span"));
     words.append(`${cityOf(f.origin)} to ${cityOf(f.dest)}`, el("span", "codes", `${f.origin} to ${f.dest}`));
@@ -619,18 +623,20 @@ const MODE_LINES = {
 const runMode = (s) => (s.events.length && s.events[s.events.length - 1].mode) || s.mode;
 const personOf = (e) => PEOPLE[e.passenger] || "a passenger";
 const listOf = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function renderStory(s) {
   const b = s.beats, rm = runMode(s), tv = view === "technical";
   const set = (id, state, d) => { const n = $(id); n.dataset.state = state || ""; n.querySelector(".d").textContent = d; };
-  const k1 = b.delay, casc = b.cascade || [], cancel = b.crewLimit, priya = b.rebooked, blocked = b.blocked;
+  const k1 = b.delay, casc = b.cascade || [], cancel = b.crewLimit, rebooked = b.rebooked, blocked = b.blocked;
+  const p1 = PEOPLE.P1, p9 = PEOPLE.P9;  // state.js: beat 05 is P1's rebooking, the blocked write is P9's
 
   set("b1", k1 && "done", tv ? (k1 ? `${k1.id}: ${k1.text}` : "Operator delays F12 by 90 min")
     : (k1 ? cardText(k1, s).title : "The operator reports a late flight"));
   set("b2", casc.length && "done", tv ? (casc.length ? `${casc.map((e) => `${e.id} ${e.flight}`).join(", ")} delayed` : "Aircraft agent delays the next legs")
-    : (casc.length ? `${listOf(casc.map((e) => e.flight))} late too` : "The same plane makes later flights late"));
+    : (casc.length ? `${cap(listOf(casc.map((e) => flightName(e.flight))))} late too` : "The same plane makes later flights late"));
   set("b3", cancel && "done", tv ? (cancel ? `${cancel.id}: ${cancel.flight} cancelled` : "Crew agent cancels the leg it can't fly")
-    : (cancel ? `${cancel.flight} cancelled, the crew would work too long` : "A crew can't legally fly, so a flight is cancelled"));
+    : (cancel ? `${cap(flightName(cancel.flight))} cancelled, the crew would work too long` : "A crew can't legally fly, so a flight is cancelled"));
 
   const b4t = $("b4t");
   b4t.textContent = "";
@@ -638,13 +644,13 @@ function renderStory(s) {
     tech(el("span", "", rm === "shared" ? "Stale write blocked" : "Conflict")));
   if (rm === "shared") {
     set("b4", blocked && "done", tv ? (blocked ? `${blocked.id} rejected: based on version ${blocked.base_seq}, flight at version ${blocked.ctx_seq}` : "A rebook based on an old read is rejected")
-      : (blocked ? `Relate refuses to put ${personOf(blocked)} on ${blocked.flight}` : "A change based on old information is refused"));
+      : (blocked ? `Relate refuses to put ${personOf(blocked)} on ${flightName(blocked.flight)}` : "A change based on old information is refused"));
   } else {
-    set("b4", blocked && "bad", tv ? (blocked ? `${blocked.id}: ${blocked.text}` : "Sam rebooked onto the cancelled flight")
-      : (blocked ? `${personOf(blocked)} booked onto cancelled ${blocked.flight}` : "Sam is booked onto the cancelled flight"));
+    set("b4", blocked && "bad", tv ? (blocked ? `${blocked.id}: ${blocked.text}` : `${p9} rebooked onto the cancelled flight`)
+      : (blocked ? `${personOf(blocked)} booked onto the cancelled ${flightName(blocked.flight).replace(/^the /, "")}` : `${p9} is booked onto the cancelled flight`));
   }
-  set("b5", priya && "done", tv ? (priya ? `${priya.id}: Priya to ${priya.flight}` : "Priya moves to a flight that still works")
-    : (priya ? `Priya moves to ${priya.flight}` : "Priya moves to a flight that still works"));
+  set("b5", rebooked && "done", tv ? (rebooked ? `${rebooked.id}: ${p1} to ${rebooked.flight}` : `${p1} moves to a flight that still works`)
+    : (rebooked ? `${p1} moves to ${flightName(rebooked.flight)}` : `${p1} moves to a flight that still works`));
 
   const ml = $("modeline");
   const next = s.events.length && rm !== s.mode;

@@ -45,7 +45,7 @@ async def run_until_crew_cancel(c):
     missed = await ok(c, "passenger", "run_query", **q("missed_connections"))
     assert missed["read_at_seq"] == 3
     assert {(m["passenger"], m["missed"], m["at"]) for m in missed["rows"]} == {
-        ("Priya", "F90", "DEN"), ("Sam", "F60", "SFO")}
+        ("Olivia", "F90", "DEN"), ("Sam", "F60", "SFO")}
     alt_sam = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P9"))
     assert [a["flight"] for a in alt_sam["rows"]] == ["F56"]
 
@@ -82,12 +82,12 @@ async def test_shared_replay(ctx):
     assert [k["id"] for k in gc["known"]] == ["K3", "K4", "D1"]
     assert (await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P9")))["rows"] == []
 
-    # Step 8: Priya onto F34 (17-18 km from OAK).
+    # Step 8: Olivia onto F34 (17-18 km from OAK).
     alt = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P1"))
     assert [a["flight"] for a in alt["rows"]] == ["F34", "F78"]
     assert alt["rows"][0]["km_from_booked"] in (17, 18)
     r = await ok(c, "passenger", "record_decision", kind="rebook_passenger", flight_id="F34",
-                 action="rebook Priya onto F34 to SFO, 17 km from OAK", based_on=["K1", "K2"],
+                 action="rebook Olivia onto F34 to SFO, 17 km from OAK", based_on=["K1", "K2"],
                  base_seq=alt["read_at_seq"], passenger_id="P1", leg=2)
     assert r["decision_id"] == "D3" and r["seq"] == 6  # D2 was the rejected attempt
 
@@ -95,7 +95,7 @@ async def test_shared_replay(ctx):
     assert stats["seq"] == 6 and stats["nodes"] == 29
     assert stats["rejected_stale"] == 1 and stats["conflicts"] == 0
 
-    # Priya's itinerary is now F12 then F34; missed_connections is empty for her.
+    # Olivia's itinerary is now F12 then F34; missed_connections is empty for her.
     missed = await ok(c, "passenger", "run_query", **q("missed_connections"))
     assert [m["passenger"] for m in missed["rows"]] == ["Sam"]
 
@@ -163,9 +163,9 @@ async def test_inflated_base_seq_is_clamped(ctx):
 async def test_post_fact_is_idempotent(ctx):
     c = ctx
     a = await ok(c, "passenger", "post_fact", kind="missed_connection", flight_id="F90",
-                 text="Priya misses F90", delay_minutes=None, passenger_id="P1")
+                 text="Olivia misses F90", delay_minutes=None, passenger_id="P1")
     b = await ok(c, "passenger", "post_fact", kind="missed_connection", flight_id="F90",
-                 text="Priya misses F90 at DEN", delay_minutes=None, passenger_id="P1")
+                 text="Olivia misses F90 at DEN", delay_minutes=None, passenger_id="P1")
     assert b["duplicate"] is True and b["fact_id"] == a["fact_id"]
     other = await ok(c, "passenger", "post_fact", kind="missed_connection", flight_id="F90",
                      text="someone else", delay_minutes=None, passenger_id="P9")
@@ -297,13 +297,13 @@ async def test_stale_rejection_is_enforced_by_relate(ctx):
 
 
 async def test_baseline_rebook_onto_full_flight_is_unavailable(ctx, relate_url):
-    """Fills F34 with a direct Relate write (no seed change), then Priya's rebook must say why."""
+    """Fills F34 with a direct Relate write (no seed change), then Olivia's rebook must say why."""
     c = ctx
     await c.post("/admin/mode", json={"mode": "baseline"})
     await c.post("/admin/reset")
     await ok(c, "operator", "post_fact", kind="delay", flight_id="F12", text="F12 delayed 90 min",
              delay_minutes=90, passenger_id=None)
-    # The knock-on delay is what lets Priya's connection onto F34 work (as in the drift scene).
+    # The knock-on delay is what lets Olivia's connection onto F34 work (as in the drift scene).
     await ok(c, "aircraft", "post_fact", kind="delay", flight_id="F34",
              text="F34 delayed 90 min, late inbound aircraft N101", delay_minutes=90, passenger_id=None)
     alt = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P1"))
@@ -314,7 +314,7 @@ async def test_baseline_rebook_onto_full_flight_is_unavailable(ctx, relate_url):
     finally:
         await db.close()
     status, err = await call(c, "passenger", "record_decision", kind="rebook_passenger",
-                             flight_id="F34", action="rebook Priya onto F34", based_on=["K1", "K2"],
+                             flight_id="F34", action="rebook Olivia onto F34", based_on=["K1", "K2"],
                              base_seq=alt["read_at_seq"], passenger_id="P1", leg=2)
     assert status == 409 and err["error"]["code"] == "flight_unavailable"
 
@@ -385,7 +385,7 @@ async def test_flight_deltas_rebuild_board(ctx):
     await run_until_crew_cancel(c)
     alt = await ok(c, "passenger", "run_query", **q("alternatives", passenger_id="P1"))
     await ok(c, "passenger", "record_decision", kind="rebook_passenger", flight_id="F34",
-             action="rebook Priya", based_on=["K1", "K2"], base_seq=alt["read_at_seq"],
+             action="rebook Olivia", based_on=["K1", "K2"], base_seq=alt["read_at_seq"],
              passenger_id="P1", leg=2)
     events = await backlog(c)
     board = dict(start)

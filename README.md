@@ -12,10 +12,10 @@ Three AI agents handle an airline delay together. They never message each other.
 
 Airline disruption control. One delay sets off a chain:
 
-1. The operator delays flight **F12** by 90 minutes (fact `K1`).
-2. The **aircraft** agent follows the aircraft's rotation. The next two legs, F34 and F56, are late too (`K2`, `K3`).
+1. The operator delays flight **F12** (the 8:00 am Chicago to Denver) by 90 minutes (fact `K1`).
+2. The **aircraft** agent follows the aircraft's rotation. The next two legs, F34 (the 11:15 am to San Francisco) and F56 (the 2:30 pm to Seattle), are late too (`K2`, `K3`).
 3. The **crew** agent sees that crew C7 would go 60 minutes over its 700-minute duty limit on F56. It cancels F56 (`D1`).
-4. The **passenger** agent read the flights *before* that cancellation. It rebooks Priya onto F34 to SFO, 17 km from her original destination, Oakland (`D2`). Asking **Why?** on that decision traces it back through the graph to `K1` (operator) and `K2` (aircraft).
+4. The **passenger** agent read the flights *before* that cancellation. It rebooks Olivia onto F34 to SFO, 17 km from her original destination, Oakland (`D2`). Asking **Why?** on that decision traces it back through the graph to `K1` (operator) and `K2` (aircraft).
 5. In the same turn it tries to rebook Sam onto F56 (`D3`). **The store rejects the write**: Sam's rebook was based on a read at `seq 3`, but F56 is now at `ctx_seq 5`. The agent re-reads, finds no flight left for Sam, and asks the operator for help.
 
 In **baseline** mode the same agents run on the same feed with the same timing, but the version guard is off. There, Sam gets rebooked onto the cancelled flight. That is the failure the shared context prevents.
@@ -116,7 +116,7 @@ One static page served by the context service. It has no build step and no CDN (
 
 **Replay.** **Watch it** (or `#replay=shared` / `#replay=baseline`) steps through a committed recording of a real live run (`ui/replay-shared.json`, `ui/replay-baseline.json`, served at `GET /replay/{mode}`). **Back**, **Next** (arrow keys), **Autoplay** (space) and **Exit replay** (Esc) drive it, and the badge **Replay of a recorded live run** stays visible. The live event stream is closed while a replay plays, so nothing needs to be running except the context service. Re-record with `scripts/rehearse.py --record ui/replay-shared.json` (see Rehearse below).
 
-**Run it live** and the **On / Off** (Technical: **Shared context / Baseline**) toggle need agents. The toggle applies to the next run. `/#why=D2` opens a decision's trace on load, which is handy for recordings (Priya's rebooking is D2 in the committed recordings; read the id off beat 05 in a live run, because ids can differ).
+**Run it live** and the **On / Off** (Technical: **Shared context / Baseline**) toggle need agents. The toggle applies to the next run. `/#why=D2` opens a decision's trace on load, which is handy for recordings (Olivia's rebooking is D2 in the committed recordings; read the id off beat 05 in a live run, because ids can differ).
 
 Prefer a terminal? `uv run python scripts/watch_events.py` tails the same stream (`--replay` prints this epoch's earlier events first, `--url` points it at another port), and this is the trigger the console sends:
 
@@ -200,7 +200,7 @@ The Prometheus config is Compose-only. Natively, the context service serves `/me
 
 ```bash
 export DO_NOT_TRACK=1
-# Why was Priya rebooked? The decision traces back to the facts and the agents that reported them.
+# Why was Olivia rebooked? The decision traces back to the facts and the agents that reported them.
 bin/relate -d examples/after-incident.rl --read-only --mode table \
   "MATCH (ag:Agent)-[:MADE]->(d:Decision {kind:'rebook_passenger'})-[:BASED_ON]->(k:Fact)<-[:POSTED]-(src:Agent)
    RETURN d.id, ag.id AS decided_by, k.id AS fact, src.id AS reported_by, k.text ORDER BY k.seq"
@@ -241,7 +241,7 @@ These are live runs with `gpt-5-mini`, from Dec 1, 2026, with the stale-write gu
 
 | Mode | Valid runs | Result |
 | --- | --- | --- |
-| shared (guard on) | 5 | **5/5 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Priya rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
+| shared (guard on) | 5 | **5/5 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Olivia rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
 | baseline (guard off) | 4 | **4/4** runs with exactly one conflicting action (Sam rebooked onto the cancelled F56) |
 
 A *conflicting action* is a decision whose target flight was already cancelled or full when it was written. The service counts these in both modes (`/admin/stats`, `/metrics`).

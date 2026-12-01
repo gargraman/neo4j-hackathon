@@ -55,8 +55,9 @@ test("flight nodes carry their version; agents use their display names", () => {
   const f56 = g.nodes.find((n) => n.id === "F56");
   assert.equal(f56.version, s.flights.F56.ctx_seq);
   assert.equal(f56.status, "cancelled");
+  assert.equal(f56.title, "F56: the 2:30 pm to Seattle", "hover says the flight the Story way");
   assert.equal(g.nodes.find((n) => n.id === "passenger").label, "Passenger desk");
-  assert.equal(g.nodes.find((n) => n.id === "D2").label, "F34 · Rebook Priya");
+  assert.equal(g.nodes.find((n) => n.id === "D2").label, "F34 · Rebook Olivia");
 });
 
 test("every report and decision label names its flight", () => {
