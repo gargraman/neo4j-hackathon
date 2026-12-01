@@ -1,7 +1,8 @@
 // Ops Room console state: a pure reducer over the context service's event stream.
 // No DOM, no network, no clock. app.js feeds it live events; replay and tests feed it recorded ones.
 //
-// The module exports initialState, applyEvent and readBands (a pure view of s.reads for the Technical timeline).
+// The module exports initialState, applyEvent, readBands (a pure view of s.reads for the Technical timeline)
+// and replayTo (the state after the first n events of a recorded run).
 //
 // State = { mode, epoch, events, reads, flights, counters, beats, replay, sinceReset }
 //   events    accepted and rejected writes of the current run, in store order (Admin and Read excluded)
@@ -59,7 +60,9 @@ function deriveBeats(s) {
 //   { type: "Board", flights, read_at_seq }  a /flights read. Replaces the board, nothing else.
 //   If the read is older than writes already applied, a row the run has moved past is kept.
 //   After a reset, only rows the new run wrote count as moved past: the rest are the old run's.
+//   While s.replay is true, only events tagged replay: true apply. Anything from the live stream is ignored.
 export function applyEvent(s, e) {
+  if (s.replay && e.replay !== true) return s;
   if (e.type === "Board") {
     const flights = byId(e.flights);
     if (e.read_at_seq < s.counters.version) {
@@ -121,4 +124,19 @@ export function readBands(s) {
     (agent[r.read_at_seq] ||= []).push(r);
   }
   return bands;
+}
+
+// A recorded run, as served at GET /replay/{mode}: { mode, recorded_at, model, flights, events, why }.
+// The state after its first n events, folded from the board the run started on. Stepping back is a fresh fold.
+// Events are tagged replay: true on the way in; an event already tagged is used as is.
+export function replayTo(file, n) {
+  const f = file || {};
+  const events = Array.isArray(f.events) ? f.events : [];
+  const k = Math.max(0, Math.min(events.length, Number.isInteger(n) ? n : 0));
+  let s = { ...initialState(f.mode || "shared", f.flights), replay: true };
+  for (let i = 0; i < k; i++) {
+    const e = events[i];
+    s = applyEvent(s, e.replay === true ? e : { ...e, replay: true });
+  }
+  return s;
 }

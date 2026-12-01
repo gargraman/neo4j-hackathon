@@ -9,6 +9,8 @@
   and the rest of ui/ at /ui/. state.js is the pure reducer, copy.js the Story view's words, app.js the DOM and the live layer.
   Data: SSE /events?replay=1 (the shared context, in write order) and /flights (the board, on load and reconnect).
   Actions: /admin/mode, /admin/reset, /tools/post_fact (as the operator), /tools/run_query why.
+  Replay: "Watch it" or #replay=shared|baseline steps through ui/replay-*.json (GET /replay/{mode}) with the live stream closed.
+  /healthz lists the connected agents; Run it live shows only when there are some.
   Views: Story (default) and Technical (#view=technical, or the header switch). Technical also fetches GET /queries once. Elements marked data-tech show only in Technical,
   data-story only in Story.
 -->
@@ -27,16 +29,35 @@
     <button type="button" id="viewTech" aria-pressed="false" title="Ids, graph versions, the Cypher behind each read and the guard clause">Technical</button>
   </div>
   <span class="seg-label" data-story aria-hidden="true">Relate's check</span>
-  <div class="seg" role="group" aria-label="Relate's check">
+  <div class="seg mode-seg" role="group" aria-label="Relate's check">
     <button type="button" id="modeShared" aria-pressed="true" title="Relate refuses any change based on old information">
       <span data-story>On</span><span data-tech>Shared context</span></button>
     <button type="button" id="modeBaseline" aria-pressed="false" title="Same agents, same timing, but changes based on old information go through">
       <span data-story>Off</span><span data-tech>Baseline</span></button>
   </div>
   <button type="button" class="btn" id="resetBtn" title="Wipe the shared graph and put the board back to the morning schedule"><span class="ico ico-reset" aria-hidden="true"></span>Start over</button>
+  <button type="button" class="btn" id="watchTop" title="Step through a recorded live run. Nothing needs to be running."><span class="ico ico-replay" aria-hidden="true"></span>Watch replay</button>
   <button type="button" class="btn primary" id="runBtn" title="Start over, then the operator reports F12 is 90 min late"><span class="ico ico-play" aria-hidden="true"></span><span id="runText">Run it live</span></button>
   <button type="button" class="btn ghost" id="themeBtn" aria-label="Switch between light and dark theme">Light</button>
 </header>
+<div class="replaybar" id="replayBar" hidden role="region" aria-label="Replay controls">
+  <span class="rp-badge" id="rpBadge"><span class="ico ico-replay" aria-hidden="true"></span>Replay of a recorded live run</span>
+  <div class="seg rp-seg" role="group" aria-label="Which recording">
+    <button type="button" id="rpShared" aria-pressed="true" title="The recorded run with Relate's check on">
+      <span data-story>Check on</span><span data-tech>Shared context</span></button>
+    <button type="button" id="rpBaseline" aria-pressed="false" title="The recorded run with Relate's check off">
+      <span data-story>Check off</span><span data-tech>Baseline</span></button>
+  </div>
+  <span class="rp-meta" id="rpMeta"></span>
+  <div class="rp-progress" aria-hidden="true"><span id="rpFill"></span></div>
+  <span class="rp-step mono" id="rpStep" aria-live="polite"></span>
+  <div class="rp-ctl">
+    <button type="button" class="btn" id="rpBack" title="Go back one step (left arrow)"><span class="ico ico-back" aria-hidden="true"></span>Back</button>
+    <button type="button" class="btn primary" id="rpNext" title="Go forward one step (right arrow)">Next<span class="ico ico-next" aria-hidden="true"></span></button>
+    <button type="button" class="btn" id="rpAuto" aria-pressed="false" title="Play the steps one after another (space)"><span class="ico ico-play" aria-hidden="true"></span><span id="rpAutoText">Autoplay</span></button>
+    <button type="button" class="btn ghost" id="rpExit" title="Leave the replay and go back to the live console (Esc)"><span class="ico ico-x" aria-hidden="true"></span>Exit replay</button>
+  </div>
+</div>
 <div class="banner" id="banner" role="alert"></div>
 
 <div class="narrator" aria-live="polite">
@@ -98,20 +119,21 @@
     </div>
     <div class="tl-body" id="tlBody">
       <div class="rows" id="rows"></div>
+      <section class="summary" id="summary" hidden aria-labelledby="sumTitle"></section>
       <div class="empty" id="empty">
         <div class="intro">
           <p class="lede">When software agents share information, the dangerous mistake is acting on news that changed a second ago.</p>
           <p class="sub">Watch three agents handle a delayed flight without ever talking to each other.</p>
           <div class="cta">
-            <!-- Watch it plays a recorded live run (Task 10). Hidden until that replay exists; when it shows, Run it live becomes the secondary button. -->
-            <button type="button" class="btn primary" id="watchBtn" hidden><span class="ico ico-play" aria-hidden="true"></span>Watch it</button>
-            <button type="button" class="btn primary" id="runBtn2"><span class="ico ico-play" aria-hidden="true"></span>Run it live</button>
+            <!-- Watch it plays a recorded live run and needs no key. Run it live shows only when agents are connected. -->
+            <button type="button" class="btn primary" id="watchBtn" title="Step through a recorded live run. Nothing needs to be running."><span class="ico ico-play" aria-hidden="true"></span>Watch it</button>
+            <button type="button" class="btn" id="runBtn2" hidden><span class="ico ico-play" aria-hidden="true"></span>Run it live</button>
           </div>
-          <p class="fine" data-story>The operator, a person, reports one late flight. The three agents take it from there, in about a minute.</p>
+          <p class="fine" data-story>The operator, a person, reports one late flight. The three agents take it from there. <b>Watch it</b> replays a real run, step by step.</p>
           <ol class="fine" data-tech>
-            <li>Pick <b>Shared context</b> or <b>Baseline</b> above.</li>
-            <li>Press <b>Run it live</b>. The operator delays F12 by 90 minutes, and the agents take it from there.</li>
-            <li>A run takes about a minute. Then pick <b>Why?</b> on Priya's rebooking.</li>
+            <li><b>Watch it</b> steps through a recorded run, read by read. No LLM key needed.</li>
+            <li>Or pick <b>Shared context</b> or <b>Baseline</b> above and press <b>Run it live</b> (needs the agents running).</li>
+            <li>Then pick <b>Why?</b> on Priya's rebooking.</li>
           </ol>
         </div>
       </div>

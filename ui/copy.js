@@ -13,6 +13,8 @@ export const AGENTS = {
 // From seed/seed.py: PASSENGERS and AIRPORTS.
 export const PEOPLE = { P1: "Priya", P9: "Sam" };
 export const CITIES = { ORD: "Chicago", DEN: "Denver", SFO: "San Francisco", OAK: "Oakland", SEA: "Seattle" };
+// Straight-line distance between airports, from the seeded coordinates (doc revision notes: SFO to OAK is 17 km).
+const KM = { "SFO|OAK": 17, "OAK|SFO": 17 };
 
 export const GLOSSARY = {
   connection: "A connection is the next flight a passenger catches after landing, so a late first flight can make them miss it.",
@@ -272,9 +274,12 @@ const COPY = [
   {
     key: "mode switch",
     when: (e) => e.type === "Admin",
-    narrate: (e) => (e.mode === "baseline" ? "The next run turns Relate's check off." : "The next run keeps Relate's check on."),
-    card: (e) => ({ title: e.mode === "baseline" ? "Check off" : "Check on",
-      body: e.mode === "baseline" ? "The next run lets changes based on old information through." : "The next run refuses changes based on old information." }),
+    // Only a known mode gets a claim. Without one, say that the setting changed and nothing more.
+    narrate: (e) => (e.mode === "baseline" ? "The next run turns Relate's check off."
+      : e.mode === "shared" ? "The next run keeps Relate's check on." : "The setting for Relate's check changes for the next run."),
+    card: (e) => (e.mode === "baseline" ? { title: "Check off", body: "The next run lets changes based on old information through." }
+      : e.mode === "shared" ? { title: "Check on", body: "The next run refuses changes based on old information." }
+      : { title: "Setting changed", body: "The setting for Relate's check changes for the next run." }),
   },
   {
     key: "board",
@@ -346,6 +351,68 @@ export function whyStory(rows, decision) {
   return `${subject} because: ${list(parts)}. ${end}`;
 }
 
+// ---------------------------------------------------------------- summary
+// The end-of-run contrast: one run with Relate's check on (shared), one with it off (baseline). Either may come
+// from a live run or a recording; the words come only from what each run's events say happened.
+// Returns { rows: [{who, trip, withRelate, without}], takeaway }. The rows that differ come first.
+function passengerOutcome(s, pid) {
+  const c = ctx(s);
+  const mine = c.events.filter((x) => x && (x.passenger === pid || x.passenger_id === pid));
+  const missed = mine.find((x) => x.result === "accepted" && x.kind === "missed_connection");
+  const rebooks = mine.filter((x) => x.result === "accepted" && x.kind === "rebook_passenger");
+  const last = rebooks[rebooks.length - 1];
+  const askedLater = (after) => mine.some((x) => x.result === "accepted" && x.kind === "note" && (x.seq ?? 0) > (after.seq ?? 0));
+  const wasDest = missed && c.flights[missed.flight] ? c.flights[missed.flight].dest : null;
+  if (last && last.conflict) {
+    const st = c.cancelled(last.flight) ? "cancelled" : "full";
+    return `Booked onto a ${st} flight${askedLater(last) ? ", then passed to a person" : ""}`;
+  }
+  if (last) {
+    const row = c.flights[last.flight] || (last.flights_changed || []).find((r) => r && r.id === last.flight);
+    const to = row ? row.dest : null;
+    if (to && wasDest && to !== wasDest) {
+      const km = KM[`${to}|${wasDest}`];
+      if (city(to) && city(wasDest)) return km ? `Rebooked to ${city(to)}, ${km} km from ${city(wasDest)}` : `Rebooked to ${city(to)} instead of ${city(wasDest)}`;
+    }
+    return to && city(to) ? `Rebooked on a flight that still reaches ${city(to)}` : "Rebooked on a flight that still works";
+  }
+  if (mine.some((x) => x.result === "accepted" && x.kind === "note")) return "Asked a person for help";
+  if (missed) return "Still waiting for a new flight";
+  return "No change recorded";
+}
+
+function tripOf(s, pid) {
+  const c = ctx(s);
+  const missed = c.events.find((x) => x && x.result === "accepted" && x.kind === "missed_connection" && x.passenger === pid);
+  const row = missed && c.flights[missed.flight];
+  return row && city(row.dest) ? `Flying to ${city(row.dest)}` : "";
+}
+
+export function summary(shared, baseline) {
+  const on = shared && typeof shared === "object" ? shared : null;
+  const off = baseline && typeof baseline === "object" ? baseline : null;
+  const people = Object.keys(PEOPLE).filter((pid) =>
+    [on, off].some((s) => ctx(s).events.some((x) => x && (x.passenger === pid || x.passenger_id === pid))));
+  const rows = people.map((pid) => ({
+    who: PEOPLE[pid], trip: tripOf(on, pid) || tripOf(off, pid),
+    withRelate: passengerOutcome(on, pid), without: passengerOutcome(off, pid),
+  }));
+  const blocked = (on && on.counters && on.counters.blocked) || 0;
+  const conflicts = (off && off.counters && off.counters.conflicts) || 0;
+  rows.push({
+    who: "Changes based on old information", trip: "",
+    withRelate: blocked ? `${blocked} refused by Relate, nothing saved` : "None were attempted",
+    without: conflicts ? `${conflicts} saved anyway` : "None were saved",
+  });
+  rows.sort((a, b) => Number(a.withRelate === a.without) - Number(b.withRelate === b.without));
+
+  const sam = rows.find((r) => /help/i.test(r.withRelate) && /cancelled/i.test(r.without));
+  const takeaway = sam
+    ? `No flight worked for ${sam.who} either way. With Relate, a person took over at once. Without it, ${sam.who} first held a seat on a flight that will never leave.`
+    : "Same agents, same delay, same timing. The only difference is Relate's check.";
+  return { rows: rows.map((r) => ({ ...r, who: safe(r.who, "Result"), withRelate: safe(r.withRelate, "Not recorded"), without: safe(r.without, "Not recorded") })), takeaway };
+}
+
 // ---------------------------------------------------------- Technical view
 // The search key for the version check inside a guarded statement. The clause shown is always cut from
 // the statement text the service serves at /queries, never typed here.
@@ -391,6 +458,21 @@ export function readChip(r) {
   const n = Number.isInteger(ev.rows) ? ev.rows : 0;
   const at = Number.isInteger(ev.read_at_seq) ? `v${ev.read_at_seq}` : "v?";
   return `read ${at} · ${args.length ? `${name}(${args.join(", ")})` : name} · ${n} ${n === 1 ? "row" : "rows"}`;
+}
+
+// The replay caption for a read, in Technical view. later: the events after it in the run. When this agent's
+// next write is refused for being out of date and was based on this version, say so.
+export function readCaption(r, later) {
+  const ev = r && typeof r === "object" ? r : {};
+  const name = agentKnown(ev.by) ? AGENTS[ev.by].name : "An agent";
+  const what = ev.tool === "run_query" ? str(ev.query) || "a named query" : str(ev.tool) || "the graph";
+  const at = Number.isInteger(ev.read_at_seq) ? ` at graph version ${ev.read_at_seq}` : "";
+  // A read about another passenger or flight is not the one the refused write relied on.
+  const args = ev.args && typeof ev.args === "object" ? ev.args : {};
+  const about = (x) => (!args.passenger_id || args.passenger_id === x.passenger) && (!args.flight_id || args.flight_id === flightOf(x));
+  const doomed = (Array.isArray(later) ? later : []).find((x) => x && x.by === ev.by && x.result === "rejected"
+    && x.error === "stale_write" && Number.isInteger(ev.read_at_seq) && x.base_seq === ev.read_at_seq && about(x));
+  return `${name} reads ${what}${at}.${doomed ? ` It can't know ${flightOf(doomed)} will change before it writes.` : ""}`;
 }
 
 // Why a write was refused when the reason is not a version: the service's error code, then the detail.

@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialState, applyEvent } from "../../ui/state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS } from "../../ui/copy.js";
+import { readFileSync } from "node:fs";
+import { initialState, applyEvent, replayTo } from "../../ui/state.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, narrate, cardText, whyStory, guardLine, readChip, techReason, HOW_IT_WORKS, summary, readCaption } from "../../ui/copy.js";
+
+// The committed recordings of real live runs. Story tests read them; ids are never assumed, only derived.
+const recording = (mode) => JSON.parse(readFileSync(new URL(`../../ui/replay-${mode}.json`, import.meta.url), "utf8"));
+const FILES = { shared: recording("shared"), baseline: recording("baseline") };
+const end = (f) => replayTo(f, f.events.length);
+// Each step of a recording with the state that includes it, as the replay shows it.
+const steps = (f) => f.events.map((e, i) => ({ e, s: replayTo(f, i + 1) }));
+const find = (f, pred) => steps(f).find(({ e }) => pred(e));
 
 // The board after reset, as /flights returns it (seed/seed.py).
 const FLIGHTS = [
@@ -95,6 +104,109 @@ test("narrate explains the baseline conflict", () => {
   const line = narrate(CONFLICT, s);
   assert.match(line, /Sam/);
   assert.match(line, /cancelled/);
+});
+
+test("recorded shared run: narrate explains Sam's block", () => {
+  const { e, s } = find(FILES.shared, (x) => x.result === "rejected" && x.error === "stale_write");
+  const line = narrate(e, s);
+  assert.match(line, /Sam/);
+  assert.match(line, /cancelled/);
+  assert.match(line, /out of date/);
+  assert.match(line, /Relate/);
+  assert.equal(cardText(e, s).title, "Blocked by Relate: this change was based on old information.");
+});
+
+test("recorded runs: narrate explains Priya's rebooking in city names", () => {
+  for (const f of Object.values(FILES)) {
+    const { e, s } = find(f, (x) => x.kind === "rebook_passenger" && x.passenger === "P1" && x.result === "accepted");
+    const line = narrate(e, s);
+    for (const re of [/Priya/, /F34/, /San Francisco/, /Oakland/]) assert.match(line, re, `${f.mode}: ${line}`);
+  }
+});
+
+test("recorded baseline run: narrate explains the conflict", () => {
+  const { e, s } = find(FILES.baseline, (x) => x.conflict === true);
+  const line = narrate(e, s);
+  assert.match(line, /Sam/);
+  assert.match(line, /already cancelled/);
+  assert.match(line, /check off/);
+});
+
+test("recorded runs: every step passes the id, dash and undefined checks", () => {
+  for (const f of Object.values(FILES)) {
+    for (const { e, s } of steps(f)) {
+      const where = `${f.mode} ${e.type} ${e.id || e.query || e.tool}`;
+      clean(narrate(e, s), `narrate ${where}`);
+      const c = cardText(e, s);
+      clean(c.title, `title ${where}`); clean(c.body, `body ${where}`);
+      for (const sentence of narrate(e, s).split(/(?<=[.!?])\s+/)) {
+        assert.ok(sentence.split(/\s+/).length <= 22, `${where}: ${sentence}`);
+      }
+    }
+  }
+});
+
+test("recorded runs: Why? reads the recorded rows in plain words", () => {
+  for (const f of Object.values(FILES)) {
+    const facts = Object.fromEntries(f.events.filter((e) => e.type === "Fact").map((e) => [e.id, e]));
+    for (const [id, rows] of Object.entries(f.why)) {
+      const d = f.events.find((e) => e.type === "Decision" && e.id === id);
+      assert.ok(d, `${f.mode}: why rows for a decision in the run`);
+      const t = whyStory(rows.map((r) => ({ ...r, ...(facts[r.fact] ? { kind: facts[r.fact].kind, flight: facts[r.fact].flight, minutes: facts[r.fact].minutes } : {}) })), d);
+      clean(t, `${f.mode} why ${id}`);
+    }
+  }
+});
+
+test("summary contrasts Sam", () => {
+  const { rows } = summary(end(FILES.shared), end(FILES.baseline));
+  const sam = rows.find((r) => /Sam/.test(r.who));
+  assert.ok(sam, "a row for Sam");
+  assert.match(sam.withRelate, /asked a person|help/i);
+  assert.match(sam.without, /cancelled/i);
+  assert.doesNotMatch(sam.withRelate, /cancelled/i);
+});
+
+test("summary says where Priya ended up, the same either way", () => {
+  const { rows } = summary(end(FILES.shared), end(FILES.baseline));
+  const priya = rows.find((r) => /Priya/.test(r.who));
+  assert.ok(priya, "a row for Priya");
+  assert.match(priya.withRelate, /San Francisco/);
+  assert.match(priya.withRelate, /17 km from Oakland/);
+  assert.equal(priya.without, priya.withRelate);
+  assert.ok(rows.indexOf(priya) > rows.findIndex((r) => /Sam/.test(r.who)), "the row that differs comes first");
+});
+
+test("summary counts the out-of-date changes on each side", () => {
+  const { rows } = summary(end(FILES.shared), end(FILES.baseline));
+  const old = rows.find((r) => /old information/i.test(r.who));
+  assert.ok(old);
+  assert.match(old.withRelate, /1 .*refused|refused.*1/i);
+  assert.match(old.without, /1 .*saved/i);
+});
+
+test("summary copy is clean and never empty", () => {
+  const cases = [
+    summary(end(FILES.shared), end(FILES.baseline)),
+    summary(initialState("shared", []), initialState("baseline", [])),
+    summary(undefined, undefined),
+    summary(end(FILES.shared), initialState("baseline", FILES.baseline.flights)),
+  ];
+  for (const sm of cases) {
+    assert.ok(Array.isArray(sm.rows) && sm.rows.length >= 1);
+    for (const r of sm.rows) for (const k of ["who", "withRelate", "without"]) clean(r[k], `summary ${k}`);
+    if (sm.takeaway) clean(sm.takeaway, "summary takeaway");
+  }
+});
+
+test("mode switch narration is right for each mode and neutral without one", () => {
+  assert.match(narrate({ type: "Admin", result: "mode", mode: "baseline" }), /off/);
+  assert.match(narrate({ type: "Admin", result: "mode", mode: "shared" }), /on/);
+  const blank = narrate({ type: "Admin", result: "mode" });
+  clean(blank, "mode switch without a mode");
+  assert.doesNotMatch(blank, /\b(on|off)\b/, blank);
+  const c = cardText({ type: "Admin", result: "mode" });
+  assert.doesNotMatch(`${c.title} ${c.body}`, /\b(on|off)\b/i);
 });
 
 test("narrate falls back for unknown events", () => {
@@ -324,5 +436,18 @@ test("techReason explains rejections that are not about versions", () => {
   assert.match(techReason({ error: "no_evidence", unknown: ["K99"] }), /K99/);
   for (const e of [{}, { error: "weird" }, { error: "not_found" }, { error: "epoch_changed" }]) {
     assert.doesNotMatch(techReason(e), /undefined|null|NaN|[—–]/);
+  }
+});
+
+test("readCaption ties a read to the refused write only when it is about the same passenger", () => {
+  const f = FILES.shared;
+  const i = f.events.findIndex((e) => e.result === "rejected" && e.error === "stale_write");
+  const reads = f.events.slice(0, i).filter((e) => e.type === "Read" && e.by === "passenger" && e.read_at_seq === f.events[i].base_seq);
+  assert.ok(reads.length, "the passenger desk read at the version its refused write was based on");
+  for (const r of reads) {
+    const t = readCaption(r, f.events.slice(f.events.indexOf(r) + 1));
+    assert.doesNotMatch(t, /[—–]|undefined|null/);
+    const forSam = !r.args || !r.args.passenger_id || r.args.passenger_id === f.events[i].passenger;
+    assert.equal(/can't know F56 will change/.test(t), forSam, t);
   }
 });

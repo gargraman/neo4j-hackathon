@@ -4,8 +4,11 @@
 // Elements marked data-tech show only in Technical view, data-story only in Story view; CSS does the hiding.
 // Technical view adds read chips placed by graph version, the Cypher behind each named query (GET /queries,
 // fetched once, lazily) and the guard clause on rejection and conflict cards.
-import { initialState, applyEvent, readBands } from "./state.js";
-import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason } from "./copy.js";
+// Replay ("Watch it", #replay=shared|baseline) steps through a recorded live run with the live stream closed:
+// every step is replayTo(file, n), so Back is a fresh fold. The end-of-run summary shows after the last step
+// of a replay and once a live run goes quiet, contrasting it with the recording of the other mode.
+import { initialState, applyEvent, readBands, replayTo } from "./state.js";
+import { AGENTS, PEOPLE, CITIES, GLOSSARY, HOW_IT_WORKS, GUARD_TERM, narrate, cardText, whyStory, guardLine, readChip, techReason, summary, readCaption } from "./copy.js";
 
 const $ = (id) => document.getElementById(id);
 const LANES = ["operator", "aircraft", "crew", "passenger"];
@@ -20,7 +23,7 @@ const OPERATOR_FACT = { kind: "delay", flight_id: "F12", text: "F12 delayed 90 m
 
 let S = initialState("shared", []);  // the console state: only ever replaced by applyEvent
 let seeded = false;                  // the board has been seeded from /flights (until then the skeleton rows stay)
-const ui = { busy: false, whyId: null, whyFacts: [], lastEventAt: 0, rebuild: true };
+const ui = { busy: false, whyId: null, whyFacts: [], lastEventAt: 0, rebuild: true, agents: false };
 let seen = new Set();                // events already applied, so a replayed one is not applied twice
 let flightVer = {};                  // ctx_seq per flight at the last render, to flash the rows that changed
 let drawn = [];                      // the events the timeline shows, so a render only appends the new ones
@@ -32,6 +35,12 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* private mode: not remembered */ } },
 };
 const hashParam = (k) => (new RegExp(`[#&]${k}=([^&]+)`).exec(location.hash) || [])[1] || null;
+// Set or (with v = null) drop one #key=value in the address without a reload or a hashchange.
+function setHashParam(k, v) {
+  const parts = location.hash.replace(/^#/, "").split("&").filter((x) => x && !x.startsWith(`${k}=`));
+  if (v) parts.push(`${k}=${v}`);
+  history.replaceState(null, "", parts.length ? `#${parts.join("&")}` : location.pathname + location.search);
+}
 function viewFromUrl() {
   const v = hashParam("view") || store.get("opsroom-view") || "story";
   return v === "technical" ? "technical" : "story";
@@ -45,7 +54,12 @@ function setView(v) {
   $("viewTech").setAttribute("aria-pressed", String(v === "technical"));
 }
 setView(view);
-addEventListener("hashchange", () => { const v = viewFromUrl(); if (v !== view) { setView(v); render(S); } });
+addEventListener("hashchange", () => {
+  const v = viewFromUrl(); if (v !== view) { setView(v); render(S); }
+  const r = replayFromUrl();
+  if (r && (!R.file || R.file.mode !== r)) startReplay(r);
+  else if (!r && R.file) exitReplay();
+});
 function pickView(v) {
   if (v === view) return;
   // A #view= in the address would win on reload, so keep it in step with the switch.
@@ -129,9 +143,24 @@ function render(s) {
   fillGuards();
   renderStory(s);
   renderNarrator(s);
-  $("runBtn").disabled = $("runBtn2").disabled = ui.busy || s.replay;
-  const runTitle = s.replay ? "A replay is playing. Exit it to run live." : "Start over, then the operator reports F12 is 90 min late";
-  $("runBtn").title = $("runBtn2").title = runTitle;
+  renderReplayBar();
+  renderSummary(s);
+  syncControls();
+}
+
+// Run, Start over and the mode switch are off while a run is starting and during a replay.
+// Run it live also needs agents to take the run: the intro hides it, the header disables it.
+function syncControls() {
+  const rp = !!R.file;
+  $("runBtn").disabled = $("runBtn2").disabled = ui.busy || rp || !ui.agents;
+  for (const id of ["resetBtn", "modeShared", "modeBaseline"]) $(id).disabled = ui.busy || rp;
+  $("runBtn2").hidden = !ui.agents;
+  $("runBtn").title = $("runBtn2").title = rp ? "A replay is playing. Exit it to run live."
+    : !ui.agents ? "No agents are connected. Watch the recorded run instead."
+    : "Start over, then the operator reports F12 is 90 min late";
+  const off = rp ? "A replay is playing. Exit it first." : "";
+  $("resetBtn").title = off || "Wipe the shared graph and put the board back to the morning schedule";
+  $("watchTop").hidden = rp;
 }
 
 function renderMode(s) {
@@ -307,7 +336,8 @@ function renderTimeline(s) {
   ui.rebuild = false;
   $("empty").hidden = s.events.length > 0;
   $("how").dataset.state = s.events.length ? "run" : "empty";
-  if (atBottom) body.scrollTop = body.scrollHeight;
+  if (R.file) markCurrent(s);
+  else if (atBottom) body.scrollTop = body.scrollHeight;
   for (const k of ui.whyFacts) mark(k, "hl", true);
 }
 
@@ -370,6 +400,7 @@ function drawCell(cell) {
   }
   for (const r of rs) {
     const c = el("button", "chip read", readChip(r)); c.type = "button";
+    c._read = r;
     c.title = r.tool === "run_query" ? `Show the Cypher of ${r.query}` : `About ${r.tool}`;
     c.onclick = (ev) => { ev.stopPropagation(); toggleQuery(r, c); };
     cell.appendChild(c);
@@ -422,6 +453,7 @@ function fillGuards() {
     return;
   }
   for (const g of todo) drawGuard(g, Q.data.guarded || {});
+  if (R.file) markCurrent(S);  // a filled guard makes the current card taller: keep it in view
 }
 function drawGuard(g, guarded) {
   const e = g._event;
@@ -493,7 +525,10 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && qOpen)
 function renderNarrator(s) {
   const p = $("narration");
   const last = s.events[s.events.length - 1];
-  const text = last ? narrate(last, s) : "Nothing has happened yet.";
+  // In a Technical replay a step can be a read: caption the read itself.
+  const step = R.file && R.n > 0 ? R.file.events[R.n - 1] : null;
+  const text = step && step.type === "Read" && view === "technical" ? readCaption(step, R.file.events.slice(R.n))
+    : last ? narrate(last, s) : R.file ? "Press Next to start the replay." : "Nothing has happened yet.";
   if (p.textContent !== text) {
     p.textContent = text;
     p.classList.remove("enter"); void p.offsetWidth; p.classList.add("enter");
@@ -548,7 +583,8 @@ function renderStory(s) {
 
   const ep = $("epoch");
   ep.textContent = "";
-  if (s.epoch != null) ep.append(story(el("span", "", `Run ${s.epoch}`)), tech(el("span", "", `run ${s.epoch} · ${rm}`)));
+  if (R.file) ep.append(story(el("span", "", "Recorded run")), tech(el("span", "", `recorded run ${s.epoch ?? ""} · ${rm}`)));
+  else if (s.epoch != null) ep.append(story(el("span", "", `Run ${s.epoch}`)), tech(el("span", "", `run ${s.epoch} · ${rm}`)));
 }
 
 function cardsFor(id) { return document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"]`); }
@@ -562,7 +598,7 @@ function announce(t) { $("announce").textContent = t; }
 
 // ------------------------------------------------------------------- mode
 async function setMode(m) {
-  if (m === S.mode || ui.busy) return;
+  if (m === S.mode || ui.busy || R.file) return;
   try {
     const r = await api("/admin/mode", { method: "POST", body: JSON.stringify({ mode: m }) });
     S = applyEvent(S, { type: "Admin", result: "mode", epoch: S.epoch, mode: r.mode });
@@ -575,14 +611,14 @@ $("modeBaseline").onclick = () => setMode("baseline");
 // --------------------------------------------------------------- actions
 function setBusy(b) {
   ui.busy = b;
-  for (const id of ["runBtn", "runBtn2", "resetBtn", "modeShared", "modeBaseline"]) $(id).disabled = b || (S.replay && id.startsWith("run"));
+  syncControls();
   $("runText").textContent = b ? "Running" : "Run it live";
 }
 async function reset() {
   await api("/admin/reset", { method: "POST" });
 }
 async function run() {
-  if (ui.busy || S.replay) return;
+  if (ui.busy || R.file) return;
   setBusy(true); showError("");
   try {
     await reset();
@@ -594,15 +630,16 @@ async function run() {
 }
 $("runBtn").onclick = run;
 $("runBtn2").onclick = run;
-$("resetBtn").onclick = async () => { try { await reset(); showError(""); } catch (e) { showError(`Couldn't start over: ${e.message}`); } };
+$("resetBtn").onclick = async () => { if (R.file) return; try { await reset(); showError(""); } catch (e) { showError(`Couldn't start over: ${e.message}`); } };
 
 // The run is "working" until the shared context has been quiet for a while.
 let workTimer = null;
 function tickWorking() {
   clearTimeout(workTimer);
   const active = ui.lastEventAt > 0 && Date.now() - ui.lastEventAt < QUIET_MS;
-  $("working").hidden = !active;
+  $("working").hidden = !active || !!R.file;
   if (!active && ui.busy) setBusy(false);
+  renderSummary(S);
   if (active) workTimer = setTimeout(tickWorking, 1000);
 }
 
@@ -624,8 +661,11 @@ async function showWhy(e) {
   const box = $("why");
   box.innerHTML = '<div class="skel" style="width:40%"></div><div class="skel"></div><div class="skel" style="width:80%"></div>';
   try {
-    const r = await api("/tools/run_query", { method: "POST", headers: { "X-Agent-Id": "operator" },
-      body: JSON.stringify({ name: "why", flight_id: null, passenger_id: null, crew_id: null, decision_id: e.id }) });
+    // A replay can't ask a live store: it shows the rows Relate answered when the run was recorded.
+    const recorded = !!R.file;
+    const r = recorded ? { rows: (R.file.why || {})[e.id] || [] }
+      : await api("/tools/run_query", { method: "POST", headers: { "X-Agent-Id": "operator" },
+        body: JSON.stringify({ name: "why", flight_id: null, passenger_id: null, crew_id: null, decision_id: e.id }) });
     if (ui.whyId !== e.id) return;
     box.textContent = "";
 
@@ -633,11 +673,13 @@ async function showWhy(e) {
     const facts = Object.fromEntries(S.events.filter((x) => x.type === "Fact").map((x) => [x.id, x]));
     const rows = r.rows.map((row) => { const k = facts[row.fact] || {}; return { ...row, kind: k.kind, flight: k.flight, minutes: k.minutes }; });
     const st = story(el("div"));
-    st.append(el("p", "why-story", whyStory(rows, e)), el("p", "why-note", "Answered by one lookup in Relate's graph."));
+    st.append(el("p", "why-story", whyStory(rows, e)),
+      el("p", "why-note", recorded ? "Recorded answer from Relate, saved when this run was recorded." : "Answered by one lookup in Relate's graph."));
     box.appendChild(st);
 
     // Technical: the trace and the Cypher.
     const tc = tech(el("div"));
+    if (recorded) tc.appendChild(el("p", "why-note why-rec", "Recorded answer from Relate (run_query why, saved with the recording)"));
     const head = el("div", "why-head"); head.append(el("span", "id", e.id), el("span", "", (r.rows[0] && r.rows[0].action) || e.text || ""));
     tc.append(head, el("div", "why-by", `decided by ${(r.rows[0] && r.rows[0].decided_by) || e.by}, based on:`));
     if (!r.rows.length) tc.appendChild(el("p", "why-empty", "No evidence links found for this decision."));
@@ -664,6 +706,224 @@ async function showWhy(e) {
   }
 }
 
+// ----------------------------------------------------------------- replay
+// R.file is the recording being replayed (null when live); R.n how many of its events are applied.
+// A step is one event: in Story view reads are skipped, in Technical view they are steps too.
+const R = { file: null, n: 0, timer: null, cache: {} };
+const MODES = ["shared", "baseline"];
+const replayFromUrl = () => { const m = hashParam("replay"); return MODES.includes(m) ? m : null; };
+const otherMode = (m) => (m === "shared" ? "baseline" : "shared");
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// A recording, fetched once. Its events are tagged replay: true here, once, so every replayTo shares them.
+function loadReplay(mode) {
+  if (!R.cache[mode]) {
+    R.cache[mode] = api(`/replay/${mode}`)
+      .then((f) => ({ ...f, events: (f.events || []).map((e) => ({ ...e, replay: true })) }))
+      .catch((err) => { delete R.cache[mode]; throw err; });
+  }
+  return R.cache[mode];
+}
+
+const visible = (e) => view === "technical" || e.type !== "Read";
+function stepIndices() { return R.file ? R.file.events.map((e, i) => (visible(e) ? i : -1)).filter((i) => i >= 0) : []; }
+// The step the console shows: the last visible event applied, 1-based, or 0 before the first.
+function stepNo() { return stepIndices().filter((i) => i < R.n).length; }
+
+function goTo(n) {
+  R.n = Math.max(0, Math.min(R.file.events.length, n));
+  S = replayTo(R.file, R.n);
+  render(S);
+  const e = R.file.events[R.n - 1];
+  if (e && (e.result === "rejected" || e.conflict) && visible(e)) announce(narrate(e, S));
+}
+function next() {
+  const i = stepIndices().find((x) => x >= R.n);
+  if (i === undefined) { stopAuto(); return; }
+  goTo(i + 1);
+}
+function back() {
+  stopAuto();
+  const idx = stepIndices().filter((x) => x < R.n - 1);
+  // Stepping back past the first step would leave an empty page; step 1 is as far back as it goes.
+  if (idx.length) goTo(idx[idx.length - 1] + 1);
+}
+const atEnd = () => !!R.file && stepIndices().every((i) => i < R.n);
+
+// Autoplay: the real gap between two steps of the recorded run, capped at 1.5 s.
+function scheduleAuto() {
+  clearTimeout(R.timer);
+  const i = stepIndices().find((x) => x >= R.n);
+  if (i === undefined) { stopAuto(); return; }
+  const cur = R.file.events[R.n - 1], nxt = R.file.events[i];
+  const gap = cur ? Math.max(0, Date.parse(nxt.ts) - Date.parse(cur.ts)) : 0;
+  R.timer = setTimeout(() => { next(); if (R.timer) scheduleAuto(); }, Math.min(Number.isFinite(gap) ? gap : 1500, 1500));
+}
+function startAuto() { if (atEnd()) goTo((stepIndices()[0] ?? 0) + 1); R.timer = -1; scheduleAuto(); renderReplayBar(); }
+function stopAuto() { clearTimeout(R.timer); R.timer = null; renderReplayBar(); }
+
+async function startReplay(mode) {
+  stopAuto();
+  let f;
+  try { f = await loadReplay(mode); } catch (err) { showError(`Couldn't load the recorded run: ${err.message}`); return; }
+  showError("");
+  disconnect();
+  R.file = f;
+  setHashParam("replay", mode);
+  document.body.dataset.replay = "1";
+  $("conn").dataset.state = "replay"; $("connText").textContent = "Replay";
+  seeded = true; flightVer = {}; ui.rebuild = true; ui.lastEventAt = 0;
+  clearRunUi(); closeQuery();
+  goTo((stepIndices()[0] ?? 0) + 1);
+  loadReplay(otherMode(mode)).then(() => renderSummary(S)).catch(() => {});  // for the summary at the end
+  $("rpNext").focus();
+}
+function exitReplay() {
+  stopAuto();
+  R.file = null; R.n = 0;
+  setHashParam("replay", null);
+  delete document.body.dataset.replay;
+  $("conn").dataset.state = "connecting"; $("connText").textContent = "Connecting";
+  S = initialState(S.mode, Object.values(S.flights));
+  ui.rebuild = true; clearRunUi();
+  render(S);
+  connect();
+}
+
+function renderReplayBar() {
+  const bar = $("replayBar");
+  bar.hidden = !R.file;
+  if (!R.file) return;
+  const f = R.file, total = stepIndices().length, k = stepNo();
+  $("rpShared").setAttribute("aria-pressed", String(f.mode === "shared"));
+  $("rpBaseline").setAttribute("aria-pressed", String(f.mode === "baseline"));
+  const when = (f.recorded_at || "").replace("T", " ").slice(0, 16);
+  const meta = $("rpMeta"); meta.textContent = "";
+  meta.append(story(el("span", "", f.mode === "shared" ? "Relate's check was on" : "Relate's check was off")),
+    tech(el("span", "mono", `${when} UTC${f.model ? ` · ${f.model}` : ""}`)));
+  $("rpStep").textContent = `Step ${k} of ${total}`;
+  $("rpFill").style.width = `${total ? (100 * k) / total : 0}%`;
+  $("rpBack").disabled = k <= 1;
+  $("rpNext").disabled = atEnd();
+  const playing = R.timer !== null;
+  $("rpAuto").setAttribute("aria-pressed", String(playing));
+  $("rpAuto").querySelector(".ico").className = `ico ${playing ? "ico-pause" : "ico-play"}`;
+  $("rpAutoText").textContent = playing ? "Pause" : atEnd() ? "Play again" : "Autoplay";
+}
+
+// The card of the current step stands out; it is scrolled into view if it is not.
+function markCurrent(s) {
+  document.querySelectorAll(".card.current").forEach((c) => c.classList.remove("current"));
+  const e = R.file && R.file.events[R.n - 1];
+  document.querySelectorAll(".chip.read.current").forEach((c) => c.classList.remove("current"));
+  if (!e) return;
+  if (e.type === "Read") {
+    // The chip of this read, or the collapsed "N reads" button of the cell that holds it.
+    const cell = [...document.querySelectorAll(".reads")].find((c) => (c._reads || []).includes(e));
+    const chip = cell && ([...cell.querySelectorAll(".chip.read")].find((c) => c._read === e) || cell.querySelector(".more"));
+    if (chip) { chip.classList.add("current"); chip.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" }); }
+    return;
+  }
+  const card = [...cardsFor(e.id || "")].pop();
+  if (!card) return;
+  card.classList.add("current");
+  if (!atEnd()) card.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
+}
+
+$("watchBtn").onclick = () => startReplay("shared");
+$("watchTop").onclick = () => startReplay("shared");
+$("rpNext").onclick = () => { stopAuto(); next(); };
+$("rpBack").onclick = back;
+$("rpAuto").onclick = () => (R.timer !== null ? stopAuto() : startAuto());
+$("rpExit").onclick = exitReplay;
+$("rpShared").onclick = () => { if (R.file && R.file.mode !== "shared") startReplay("shared"); };
+$("rpBaseline").onclick = () => { if (R.file && R.file.mode !== "baseline") startReplay("baseline"); };
+document.addEventListener("keydown", (ev) => {
+  if (!R.file || ev.metaKey || ev.ctrlKey || ev.altKey || qOpen) return;
+  const t = ev.target;
+  const onButton = t && t.tagName === "BUTTON";
+  if (ev.key === "ArrowRight") { ev.preventDefault(); stopAuto(); next(); }
+  else if (ev.key === "ArrowLeft") { ev.preventDefault(); back(); }
+  else if (ev.key === " " && !onButton) { ev.preventDefault(); R.timer !== null ? stopAuto() : startAuto(); }
+  else if (ev.key === "Escape") exitReplay();
+});
+
+// --------------------------------------------------------------- summary
+// After the last step of a replay, and once a live run has gone quiet. One side is what is on screen; the
+// other is the recording of the other mode.
+let sumKey = "";
+function renderSummary(s) {
+  const box = $("summary");
+  const quiet = !(ui.lastEventAt > 0 && Date.now() - ui.lastEventAt < QUIET_MS);
+  // A live run counts as over once it has gone quiet after at least one decision.
+  const show = R.file ? atEnd() : quiet && seeded && !ui.busy && s.events.some((e) => e.type === "Decision");
+  if (!show) { if (!box.hidden) { box.hidden = true; box.textContent = ""; sumKey = ""; } return; }
+  const mine = R.file ? R.file.mode : runMode(s);
+  const other = otherMode(mine);
+  const key = `${!!R.file}|${mine}|${s.events.length}|${view}`;
+  if (key === sumKey && !box.hidden) return;
+  loadReplay(other).then((f) => {
+    if (sumKey === key && !box.hidden) return;
+    const theirs = replayTo(f, f.events.length);
+    const on = mine === "shared" ? s : theirs, off = mine === "shared" ? theirs : s;
+    const here = R.file ? "This replay" : "This run";
+    drawSummary(summary(on, off), mine === "shared" ? [here, "Recorded run, check off"] : ["Recorded run, check on", here], other);
+    sumKey = key;
+    box.hidden = false;
+    if (R.file) box.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" });
+  }).catch(() => { /* no recording to contrast with: no summary */ });
+}
+
+function drawSummary(sm, sources, other) {
+  const box = $("summary");
+  box.textContent = "";
+  const head = el("div", "sum-head");
+  const h = el("h3", "", "What the shared graph changed"); h.id = "sumTitle";
+  head.append(h, el("p", "sum-sub", "Same agents, same delay, same timing. Only Relate's check differs."));
+  box.append(head);
+
+  const grid = el("div", "sum-grid"); grid.setAttribute("role", "table");
+  const hr = el("div", "sum-row sum-hdr"); hr.setAttribute("role", "row");
+  const colHead = (title, src, cls) => { const c = el("div", `sum-col ${cls}`); c.setAttribute("role", "columnheader"); c.append(el("span", "sum-col-t", title), el("span", "sum-src", src)); return c; };
+  const blank = el("div"); blank.setAttribute("role", "columnheader");
+  hr.append(blank, colHead("With the shared graph (Relate)", sources[0], "on"), colHead("Without it", sources[1], "off"));
+  grid.append(hr);
+  for (const r of sm.rows) {
+    const row = el("div", "sum-row"); row.setAttribute("role", "row");
+    const same = r.withRelate === r.without;
+    const who = el("div", "sum-who"); who.setAttribute("role", "rowheader");
+    who.append(el("span", "sum-name", r.who));
+    if (r.trip) who.append(el("span", "sum-trip", r.trip));
+    const cell = (text, good) => {
+      const c = el("div", `sum-cell ${same ? "same" : good ? "good" : "bad"}`); c.setAttribute("role", "cell");
+      c.append(icon(same ? "done" : good ? "done" : "bad"), el("span", "", text));
+      return c;
+    };
+    row.append(who, cell(r.withRelate, true), cell(r.without, false));
+    grid.append(row);
+  }
+  box.append(grid);
+  if (sm.takeaway) box.append(el("p", "sum-take", sm.takeaway));
+
+  const acts = el("div", "sum-actions");
+  const btn = (cls, ico, text, fn) => { const b = el("button", `btn ${cls}`); b.type = "button"; b.append(icon(ico), text); b.onclick = fn; return b; };
+  acts.append(btn("primary", "play", other === "baseline" ? "Watch the run without Relate" : "Watch the run with Relate", () => startReplay(other)));
+  if (R.file) {
+    acts.append(btn("", "reset", "Watch again", () => { stopAuto(); goTo((stepIndices()[0] ?? 0) + 1); }),
+      btn("ghost", "x", "Exit replay", exitReplay));
+  }
+  box.append(acts);
+}
+
+// ----------------------------------------------------------------- agents
+// /healthz lists the agents that called a tool lately. Without any, Run it live has no one to run it.
+async function pollAgents() {
+  try { const h = await api("/healthz"); ui.agents = Array.isArray(h.agents) && h.agents.length > 0; }
+  catch (_) { ui.agents = false; }
+  syncControls();
+  setTimeout(pollAgents, 5000);
+}
+
 // ------------------------------------------------------------------ stream
 function clearRunUi() {
   ui.whyId = null; flightVer = {}; seen.clear();
@@ -673,6 +933,7 @@ function clearRunUi() {
 const boardOf = (fl) => ({ type: "Board", flights: fl.flights, read_at_seq: fl.read_at_seq });
 
 function onEvent(e) {
+  if (R.file) return;  // the live stream is closed during a replay; ignore any straggler
   if (e.type !== "Read") {
     const key = `${e.epoch}|${e.ts}|${e.id}|${e.result}`;
     if (seen.has(key)) return;
@@ -710,8 +971,10 @@ function onEvent(e) {
 }
 
 let opens = 0;
+let es = null;  // the live stream; closed during a replay
 function connect() {
-  const es = new EventSource("/events?replay=1");
+  if (es) es.close();
+  es = new EventSource("/events?replay=1");
   const conn = $("conn");
   let queue = null;  // events that arrive while the board is being read
   es.onopen = async () => {
@@ -735,9 +998,16 @@ function connect() {
     try { e = JSON.parse(m.data); } catch (_) { return; /* ignore malformed */ }
     if (queue) queue.push(e); else onEvent(e);
   };
-  es.onerror = () => { conn.dataset.state = "down"; $("connText").textContent = "Reconnecting"; };
+  es.onerror = () => { if (R.file) return; conn.dataset.state = "down"; $("connText").textContent = "Reconnecting"; };
+}
+function disconnect() {
+  if (es) { es.close(); es = null; }
+  opens++;  // a pending onopen from the closed stream must not seed the board
 }
 
 buildStatic();
 renderWhyEmpty();
-render(S); connect();
+render(S);
+pollAgents();
+const firstReplay = replayFromUrl();
+if (firstReplay) startReplay(firstReplay); else connect();

@@ -29,6 +29,7 @@ from context_service.tools_schema import AGENT_IDS, DECISION_KINDS, FACT_KINDS
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
 UI_FILE = os.path.join(UI_DIR, "index.html")
 MAX_TEXT = 200  # the prompt asks for 120; the service tolerates a little more
+AGENT_SEEN_SECONDS = 15  # an agent that called a tool this recently counts as connected (they poll every 2 s)
 
 
 class ToolError(Exception):
@@ -69,6 +70,7 @@ class State:
         self.read_floor: dict[str, int] = {}  # seq of the agent's last real read
         self.subscribers: set[asyncio.Queue] = set()
         self.history: list[dict] = []
+        self.seen: dict[str, float] = {}      # agent id -> monotonic time of its last tool call (operator excluded)
         self.stats = self._fresh_stats()
 
     @staticmethod
@@ -120,6 +122,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
     def agent_of(x_agent_id: str | None) -> str:
         if x_agent_id not in AGENT_IDS:
             raise ToolError(400, "bad_params", f"Send header X-Agent-Id, one of {AGENT_IDS}.")
+        if x_agent_id != "operator":
+            st.seen[x_agent_id] = time.monotonic()
         return x_agent_id
 
     def note_read(agent: str, seq: int) -> None:
@@ -486,7 +490,11 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
             seq = await counter()
         except Exception as e:  # noqa: BLE001
             return JSONResponse(status_code=503, content={"ok": False, "relate": str(e)})
-        return {"ok": True, "seq": seq, "epoch": st.epoch, "mode": st.mode}
+        # The agents that called a tool lately. Agents poll every few seconds, so the console shows
+        # "Run it live" only when they are there to take the run.
+        now = time.monotonic()
+        agents = sorted(a for a, t in st.seen.items() if now - t < AGENT_SEEN_SECONDS)
+        return {"ok": True, "seq": seq, "epoch": st.epoch, "mode": st.mode, "agents": agents}
 
     return app
 

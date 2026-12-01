@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
+from context_service.app import create_app
 from context_service.relate_client import RelateClient
 from tests.conftest import PW
 
@@ -433,3 +435,16 @@ async def test_replay_files_are_served(service):
     assert any(e.get("enforced_by") == "relate" for e in body["events"])
     assert all("flights_changed" in e for e in body["events"] if e.get("result") == "accepted")
     assert (await service.get("/replay/nope")).status_code == 404
+
+
+async def test_healthz_lists_agents_that_called_lately(relate_url):
+    app = create_app(relate_url=relate_url, relate_pw=PW)  # its own app, so other tests' calls don't count
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://ctx") as c:
+            body = (await c.get("/healthz")).json()
+            assert body["ok"] is True and body["agents"] == []
+            await call(c, "operator", "changes_since", since_seq=0)
+            assert (await c.get("/healthz")).json()["agents"] == [], "the operator is a person, not an agent"
+            await call(c, "crew", "changes_since", since_seq=0)
+            await call(c, "passenger", "changes_since", since_seq=0)
+            assert (await c.get("/healthz")).json()["agents"] == ["crew", "passenger"]

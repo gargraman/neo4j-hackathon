@@ -12,6 +12,7 @@
   --accent: #f2a93b; --accent-ink: #1a1306; --accent-soft: rgba(242,169,59,.14);
   --bad: #f06a5f; --bad-soft: rgba(240,106,95,.12); --bad-line: rgba(240,106,95,.55);
   --ok: #9aa3ae;
+  --info: #7fb2ff; --info-soft: rgba(127,178,255,.12); --info-line: rgba(127,178,255,.45);
   /* One radius scale: small controls, then cards, panels and popovers. */
   --r-sm: 4px; --radius: 6px;
   --shadow: 0 8px 24px rgba(0,0,0,.35);
@@ -25,6 +26,7 @@
   --accent: #a85f00; --accent-ink: #ffffff; --accent-soft: rgba(168,95,0,.10);
   --bad: #c23a2e; --bad-soft: rgba(194,58,46,.08); --bad-line: rgba(194,58,46,.5);
   --shadow: 0 8px 24px rgba(20,24,29,.12);
+  --info: #2457b8; --info-soft: rgba(36,87,184,.08); --info-line: rgba(36,87,184,.4);
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -58,6 +60,12 @@ body[data-view="technical"] [data-story] { display: none !important; }
 .ico-done { --i: url("/ui/assets/icons/check-circle.svg"); }
 .ico-play { --i: url("/ui/assets/icons/play.svg"); }
 .ico-reset { --i: url("/ui/assets/icons/arrow-counter-clockwise.svg"); }
+.ico-replay { --i: url("/ui/assets/icons/clock-counter-clockwise.svg"); }
+.ico-back { --i: url("/ui/assets/icons/caret-left.svg"); }
+.ico-next { --i: url("/ui/assets/icons/caret-right.svg"); }
+.ico-pause { --i: url("/ui/assets/icons/pause.svg"); }
+.ico-x { --i: url("/ui/assets/icons/x.svg"); }
+.ico-bad { --i: url("/ui/assets/icons/x-circle.svg"); }
 
 /* Glossary terms: a focusable button with a positioned tooltip. */
 .term-wrap { position: relative; display: inline; }
@@ -88,6 +96,7 @@ header {
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .conn[data-state="live"] .dot { background: var(--accent); }
 .conn[data-state="down"] .dot { background: var(--bad); }
+.conn[data-state="replay"] .dot { background: var(--info); }
 
 .seg-label { font-size: 12px; color: var(--muted); margin-right: -12px; }
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 2px; background: var(--bg); }
@@ -343,3 +352,76 @@ body:not([data-view="technical"]) tr.cancelled td:not(.st) { text-decoration: no
 .qpop .qhead .btn { margin-left: auto; padding: 2px 6px; }
 .qpop .qbody { font-size: 13px; color: var(--muted); }
 .qpop .cypher { margin-top: 8px; color: var(--text); }
+
+/* ---------------------------------------------------------------- replay */
+/* The bar stays on screen the whole replay, so a recording can never pass for a live run. */
+.replaybar {
+  display: flex; align-items: center; gap: 14px; padding: 9px 20px; flex-wrap: wrap;
+  background: linear-gradient(var(--info-soft), var(--info-soft)), var(--panel); border-bottom: 1px solid var(--info-line);
+  position: sticky; top: 0; z-index: 30;
+}
+.rp-badge {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--info-line); background: var(--panel); color: var(--info); font-weight: 600; font-size: 13px; white-space: nowrap;
+}
+.rp-seg button { padding: 4px 10px; font-size: 13px; }
+.rp-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.rp-progress { flex: 1; min-width: 80px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.rp-progress span { display: block; height: 100%; width: 0; background: var(--info); transition: width .25s ease-out; }
+.rp-step { font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 82px; text-align: right; }
+.rp-ctl { display: flex; gap: 6px; }
+.rp-ctl .btn { padding: 5px 11px; }
+body[data-replay] .narrator { background: var(--panel); }
+.card.current { border-color: var(--info); box-shadow: 0 0 0 1px var(--info); }
+.card.rejected.current, .card.conflict.current { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.chip.read.current { color: var(--text); border-style: solid; border-color: var(--info); }
+
+/* --------------------------------------------------------------- summary */
+.summary {
+  position: relative; margin: 8px 16px 28px 52px; padding: 18px 20px 16px; border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--line-2); box-shadow: var(--shadow); animation: enter .3s ease-out;
+}
+.sum-head h3 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.sum-sub { margin: 4px 0 14px; color: var(--muted); font-size: 13.5px; }
+.sum-grid { display: grid; grid-template-columns: minmax(150px, .8fr) 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.sum-row { display: contents; }
+.sum-row > div { padding: 11px 14px; border-top: 1px solid var(--line); min-width: 0; }
+.sum-hdr > div { border-top: 0; background: var(--raise); }
+.sum-col { display: flex; flex-direction: column; gap: 1px; }
+.sum-col-t { font-weight: 650; font-size: 13.5px; }
+.sum-col.on .sum-col-t { color: var(--accent); }
+.sum-src { font-size: 11.5px; color: var(--faint); }
+.sum-who { display: flex; flex-direction: column; }
+.sum-name { font-weight: 600; }
+.sum-trip { font-size: 12px; color: var(--muted); }
+.sum-cell { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; line-height: 1.4; }
+.sum-cell .ico { margin-top: 2px; }
+.sum-cell.good .ico { color: var(--accent); }
+.sum-cell.bad { background: var(--bad-soft); }
+.sum-cell.bad .ico { color: var(--bad); }
+.sum-cell.same { color: var(--muted); }
+.sum-cell.same .ico { color: var(--faint); }
+.sum-take { margin: 14px 0 0; font-size: 14.5px; line-height: 1.5; max-width: 80ch; }
+.sum-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.why-rec { margin-bottom: 8px; color: var(--info); }
+
+@media (max-width: 1100px) {
+  .rp-progress { order: 10; flex-basis: 100%; }
+  .summary { margin: 8px 12px 24px; }
+}
+@media (max-width: 640px) {
+  .sum-grid { grid-template-columns: 1fr 1fr; }
+  .sum-who { grid-column: 1 / -1; background: var(--raise); }
+  .sum-hdr > div:first-child { display: none; }
+  .rp-meta { display: none; }
+}
+.tl-body:has(.summary:not([hidden])) .rows { min-height: 0; padding-bottom: 8px; }
+/* A disabled primary button keeps no accent: it should not call for a click it can't take. */
+.btn.primary:disabled { background: var(--raise); border-color: var(--line-2); color: var(--muted); }
+/* During a replay the live controls are disabled (app.js) and out of sight: the replay bar has its own. */
+body[data-replay] .mode-seg, body[data-replay] .seg-label, body[data-replay] #resetBtn, body[data-replay] #runBtn { display: none; }
+@media (max-width: 1100px) {
+  header { flex-wrap: wrap; gap: 10px 14px; }
+  .brand { flex-basis: 100%; flex-wrap: wrap; }
+  .rp-ctl { flex-wrap: wrap; }
+}

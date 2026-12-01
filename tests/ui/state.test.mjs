@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialState, applyEvent, readBands } from "../../ui/state.js";
+import { readFileSync } from "node:fs";
+import { initialState, applyEvent, readBands, replayTo } from "../../ui/state.js";
+
+// The committed recordings of real live runs (scripts/rehearse.py --record), as the console replays them.
+const recording = (mode) => JSON.parse(readFileSync(new URL(`../../ui/replay-${mode}.json`, import.meta.url), "utf8"));
+const SHARED_FILE = recording("shared");
+const BASELINE_FILE = recording("baseline");
 
 const FLIGHTS = [
   { id: "F12", origin: "AAA", dest: "BBB", status: "delayed", delay_min: 0, seats_free: 10, ctx_seq: 0 },
@@ -218,9 +224,57 @@ test("reset race: a new run's write before the post-reset Board does not keep th
   assert.equal(s4.flights.F56.status, "cancelled");
 });
 
-test("the module exports exactly initialState, applyEvent and readBands", async () => {
+test("the module exports exactly initialState, applyEvent, readBands and replayTo", async () => {
   const mod = await import("../../ui/state.js");
-  assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState", "readBands"]);
+  assert.deepEqual(Object.keys(mod).sort(), ["applyEvent", "initialState", "readBands", "replayTo"]);
+});
+
+// ---------------------------------------------------------------- replay
+const tag = (e) => ({ ...e, replay: true });
+const foldReplay = (f, k) => f.events.slice(0, k).map(tag).reduce(applyEvent, { ...initialState(f.mode, f.flights), replay: true });
+
+test("replayTo is deterministic and steps back", () => {
+  for (const f of [SHARED_FILE, BASELINE_FILE]) {
+    for (let k = 1; k <= f.events.length; k++) {
+      const s = replayTo(f, k);
+      assert.deepEqual(s, foldReplay(f, k), `${f.mode} step ${k}`);
+      assert.equal(s.replay, true);
+      assert.deepEqual(replayTo(f, k), s, "same input, same state");
+      // Back: k-1 after k is a fresh fold of k-1, whatever came before.
+      assert.deepEqual(replayTo(f, k - 1), foldReplay(f, k - 1), `${f.mode} back to ${k - 1}`);
+    }
+    assert.deepEqual(replayTo(f, 0).events, []);
+    assert.equal(replayTo(f, 0).replay, true);
+    assert.equal(replayTo(f, 999).events.length, replayTo(f, f.events.length).events.length, "n is clamped");
+  }
+});
+
+test("replayTo does not mutate the recording", () => {
+  const before = JSON.stringify(SHARED_FILE);
+  replayTo(SHARED_FILE, SHARED_FILE.events.length);
+  assert.equal(JSON.stringify(SHARED_FILE), before);
+});
+
+test("replay ignores live events", () => {
+  const s = replayTo(SHARED_FILE, 4);
+  const liveK1 = { ...base, epoch: s.epoch, type: "Fact", result: "accepted", id: "K1", seq: 1, kind: "delay", by: "operator", flight: "F12", text: "x" };
+  assert.equal(applyEvent(s, liveK1), s, "an untagged live write leaves the state unchanged");
+  assert.equal(applyEvent(s, { type: "Admin", result: "reset", epoch: 99, mode: "baseline" }), s, "a live reset does too");
+  assert.equal(applyEvent(s, { type: "Read", by: "crew", read_at_seq: 1, tool: "run_query" }), s);
+  assert.notEqual(applyEvent(s, tag(SHARED_FILE.events[4])), s, "a tagged replay event still applies");
+});
+
+test("the shared recording ends with Sam blocked by Relate, the baseline one with a conflict", () => {
+  const sh = replayTo(SHARED_FILE, SHARED_FILE.events.length);
+  assert.equal(sh.beats.blocked.passenger, "P9");
+  assert.equal(sh.beats.blocked.enforced_by, "relate");
+  assert.equal(sh.counters.blocked, 1);
+  assert.equal(sh.beats.rebooked.passenger, "P1");
+  const bl = replayTo(BASELINE_FILE, BASELINE_FILE.events.length);
+  assert.equal(bl.beats.blocked.passenger, "P9");
+  assert.equal(bl.beats.blocked.conflict, true);
+  assert.equal(bl.counters.conflicts, 1);
+  assert.equal(bl.counters.blocked, 0);
 });
 
 const read = (by, at, query, args = {}, rows = 1) => ({
