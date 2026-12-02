@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] && set -a && . ./.env && set +a
 export DO_NOT_TRACK=1
-: "${RELATE_PW:=demo}" "${RELATE_HTTP:=7474}" "${RELATE_BOLT:=7687}" "${CONTEXT_PORT:=8000}"
+: "${RELATE_PW:=demo}" "${RELATE_HTTP:=7474}" "${RELATE_BOLT:=7687}" "${CONTEXT_PORT:=8100}"
 export RELATE_PW RELATE_URL="http://127.0.0.1:${RELATE_HTTP}" CONTEXT_URL="http://127.0.0.1:${CONTEXT_PORT}"
 
 [ -x bin/relate ] || { echo "missing bin/relate (see README)"; exit 1; }

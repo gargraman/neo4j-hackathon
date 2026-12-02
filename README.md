@@ -67,14 +67,14 @@ On **amd64**, the upstream Relate binary needs a CPU with **x86-64-v3** (AVX2): 
 ```bash
 cp .env.example .env              # set LLM_API_KEY and LLM_MODEL (rehearsed with gpt-5-mini)
 docker compose up --build         # relate + context service + 3 agents
-open http://127.0.0.1:8000/       # the console: "Watch it" (replay) or "Run it live" (needs the key)
+open http://127.0.0.1:8100/       # the console: "Watch it" (replay) or "Run it live" (needs the key)
 docker compose down               # stop
 ```
 
 - **No key, no `.env`:** `docker compose up --build` still works. The three agents start, find no key and idle, so the console serves and **Watch it** plays the recorded runs. **Run it live** stays disabled (the empty-state one is hidden) until agents are connected.
 
 - Each `up` serves a fresh copy of the seeded store, so every demo starts at the same point.
-- All ports are published on `127.0.0.1` only. If 8000 is taken, run `CONTEXT_PORT=8800 docker compose up`. `RELATE_HTTP` and `RELATE_BOLT` work the same way.
+- All ports are published on `127.0.0.1` only. If 8100 is taken, run `CONTEXT_PORT=8800 docker compose up`. `RELATE_HTTP` and `RELATE_BOLT` work the same way.
 - The Relate image downloads the pinned v1.2.0 Linux binary and checks its SHA-256 against the release's published digest.
 - If you're behind a TLS-intercepting proxy, or offline, the download can fail with curl error 60. Put the release asset at `docker/bin/relate-linux-<arch>` (e.g. `relate-linux-arm64`), and the build uses it instead. The checksum is still verified.
 
@@ -97,7 +97,7 @@ cp .env.example .env
 scripts/dev_up.sh                # or: scripts/dev_up.sh --no-agents
 
 # 5. Open the console: "Watch it" for the replay, or "Run it live"
-open http://127.0.0.1:8000/
+open http://127.0.0.1:8100/
 ```
 
 Use `127.0.0.1`, not `localhost`: on some Macs `localhost` resolves to IPv6 first, where another service may be listening.
@@ -121,11 +121,11 @@ One static page served by the context service. It has no build step and no CDN (
 Prefer a terminal? `uv run python scripts/watch_events.py` tails the same stream (`--replay` prints this epoch's earlier events first, `--url` points it at another port), and this is the trigger the console sends:
 
 ```bash
-curl -s 127.0.0.1:8000/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-type: application/json' \
+curl -s 127.0.0.1:8100/tools/post_fact -H 'X-Agent-Id: operator' -H 'content-type: application/json' \
   -d '{"kind":"delay","flight_id":"F12","text":"F12 delayed 90 min, technical","delay_minutes":90,"passenger_id":null}'
 ```
 
-Switch modes with `curl -X POST 127.0.0.1:8000/admin/mode -d '{"mode":"baseline"}' -H 'content-type: application/json'`. Reset the store with `curl -X POST 127.0.0.1:8000/admin/reset`. A reset increments the store's `epoch`, so writes still in flight from before the reset are rejected.
+Switch modes with `curl -X POST 127.0.0.1:8100/admin/mode -d '{"mode":"baseline"}' -H 'content-type: application/json'`. Reset the store with `curl -X POST 127.0.0.1:8100/admin/reset`. A reset increments the store's `epoch`, so writes still in flight from before the reset are rejected.
 
 Other endpoints the console uses: `GET /queries` (the Cypher of every named query and the three guarded writes), `GET /admin/history` (this epoch's events), `GET /healthz` (includes which agents have called lately) and `GET /metrics`.
 
@@ -143,7 +143,7 @@ node --test tests/ui/    # 76 tests: the console's reducer, copy, graph layout a
 ```bash
 uv run python scripts/rehearse.py --mode shared   --runs 10
 uv run python scripts/rehearse.py --mode baseline --runs 10
-# Flags: --url (default http://127.0.0.1:8000), --quiet / --cap (seconds), --store, and two
+# Flags: --url (default http://127.0.0.1:8100), --quiet / --cap (seconds), --store, and two
 # that only write after a fully clean last run:
 #   --record PATH     a replay file for the console, e.g. ui/replay-shared.json
 #   --snapshot PATH   a single-file copy of the store, e.g. examples/after-incident.rl
@@ -252,8 +252,8 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 | --- | --- | --- |
 | `RELATE_PW` | relate, context service | `demo` |
 | `RELATE_URL` | context service (native only; Compose sets it) | `http://127.0.0.1:7474` |
-| `CONTEXT_URL` | agents (native only; Compose sets it) | `http://127.0.0.1:8000` |
-| `CONTEXT_PORT`, `RELATE_HTTP`, `RELATE_BOLT` | published ports | 8000 / 7474 / 7687 |
+| `CONTEXT_URL` | agents (native only; Compose sets it) | `http://127.0.0.1:8100` |
+| `CONTEXT_PORT`, `RELATE_HTTP`, `RELATE_BOLT` | published ports | 8100 / 7474 / 7687 |
 | `LLM_API_KEY`, `LLM_MODEL` | agents | — (required to run live; not needed for replay) |
 | `LLM_TEMPERATURE` | agents | unset (some models reject it) |
 | `LLM_TIMEOUT_SECONDS` | agents | 60 |

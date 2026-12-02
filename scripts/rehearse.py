@@ -145,7 +145,7 @@ def snapshot(last: dict, mode: str, store: Path, dest: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default="http://127.0.0.1:8000")
+    ap.add_argument("--url", default="http://127.0.0.1:8100")
     ap.add_argument("--mode", choices=["shared", "baseline"], default="shared")
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--quiet", type=float, default=40)

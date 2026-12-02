@@ -1,7 +1,7 @@
 # Ops Room: relate + context service (API and console) + three agents.
 #   cp .env.example .env    # set LLM_API_KEY and LLM_MODEL (RELATE_PW defaults to "demo")
 #   docker compose up --build
-#   open http://127.0.0.1:8000/
+#   open http://127.0.0.1:8100/
 # Optional observability (Prometheus, Grafana, self-hosted Langfuse), Compose only:
 #   docker compose --profile obs up --build
 #   Grafana http://127.0.0.1:3001   Langfuse http://127.0.0.1:3000   Prometheus http://127.0.0.1:9090
@@ -80,7 +80,7 @@ services:
       RELATE_URL: http://relate:7474
       RELATE_PW: ${RELATE_PW:-demo}
     ports:
-      - "127.0.0.1:${CONTEXT_PORT:-8000}:8000"
+      - "127.0.0.1:${CONTEXT_PORT:-8100}:8000"
     depends_on:
       relate: { condition: service_healthy }
     healthcheck:

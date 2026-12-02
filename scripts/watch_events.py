@@ -1,7 +1,7 @@
 """Tail the context service's /events stream as a readable log (UI stand-in).
 
 Usage:
-    uv run python scripts/watch_events.py [--url http://127.0.0.1:8000] [--replay]
+    uv run python scripts/watch_events.py [--url http://127.0.0.1:8100] [--replay]
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def fmt(e: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default="http://127.0.0.1:8000")
+    ap.add_argument("--url", default="http://127.0.0.1:8100")
     ap.add_argument("--replay", action="store_true", help="print this epoch's earlier events first")
     a = ap.parse_args()
     with httpx.stream("GET", f"{a.url}/events", params={"replay": int(a.replay)}, timeout=None) as r:

@@ -1,7 +1,7 @@
 """Agent process (doc 8.2). One image, role set by ROLE.
 
 Usage:
-    ROLE=crew CONTEXT_URL=http://127.0.0.1:8000 LLM_API_KEY=... LLM_MODEL=... \
+    ROLE=crew CONTEXT_URL=http://127.0.0.1:8100 LLM_API_KEY=... LLM_MODEL=... \
         uv run python -m agents.loop
 
 The agent keeps no picture of the world between turns, only last_seq and the
@@ -44,7 +44,7 @@ def main() -> None:
                         datefmt="%H:%M:%S", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     log = logging.getLogger("agent")
-    context_url = os.environ.get("CONTEXT_URL", "http://127.0.0.1:8000")
+    context_url = os.environ.get("CONTEXT_URL", "http://127.0.0.1:8100")
     poll = float(os.environ.get("POLL_SECONDS", "2"))
     settle = float(os.environ.get("SETTLE_SECONDS", "3"))
 

@@ -1,7 +1,7 @@
 """Ops Room context service: the only client of the Relate server (doc section 7).
 
 Run:
-    RELATE_URL=http://127.0.0.1:7474 RELATE_PW=... uv run uvicorn context_service.app:app --port 8000
+    RELATE_URL=http://127.0.0.1:7474 RELATE_PW=... uv run uvicorn context_service.app:app --port 8100
 
 Every agent read and write goes through here. All reads and writes are
 serialised by one lock (A6), which also makes `read_at_seq` a true snapshot.

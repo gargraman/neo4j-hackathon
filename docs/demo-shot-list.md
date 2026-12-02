@@ -11,7 +11,7 @@ The two passengers are easy to remember: **Olivia** is flying to **Oakland**, **
 | Check | Why |
 |---|---|
 | Laptop on power, lid open, `caffeinate -dims` running | Mac sleep caused every void rehearsal run |
-| `docker compose up --build` already done, console open at `http://127.0.0.1:8000/` | No build or startup on camera |
+| `docker compose up --build` already done, console open at `http://127.0.0.1:8100/` | No build or startup on camera |
 | Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page. Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height |
 | One warm-up run, then **Start over** | The first model calls after startup are slower |
 | Screen recorder: 1080p, 30 fps, cursor highlight on | The hover on the rejection card and the term tooltips are part of the story |
@@ -33,7 +33,7 @@ A live shared run takes about 63 to 66 s of real time (measured over the Dec 1 r
 | 7 | 1:02-1:18 | The red card in the Passenger desk lane: "Blocked by Relate: this change was based on old information." The narrator line: "The passenger desk tries to put Sam on the 2:30 pm to Seattle, but that flight was cancelled after it last looked. Its information is out of date, so Relate refuses and nothing is saved." Hold for two seconds. Beat 04 reads **Old information blocked**. A later card says Sam needs a person's help. | "Then it tries to put Sam on the 2:30 to Seattle, which was cancelled after it last looked. Every write carries the version it read. The check is inside the write's own query, so the database refuses it. Nothing is saved. It looks again, finds no flight for Sam, and asks a person." |
 | 8 | 1:18-1:30 | Click **Why?** on Olivia's rebooking. Story shows a short paragraph: it cites the operator's and the aircraft planner's reports, and says the desk never spoke to them. Both source cards light up. | "Ask why, and one graph traversal walks from the decision to the facts and the agents that reported them. Evidence from two agents the passenger desk never spoke to." |
 
-Olivia's rebooking is D2 and Sam's refused write is D3 in the committed recordings, and Olivia's comes first; beat 05 and the Technical view show the actual id in a live run. For a clean pickup shot, open `http://127.0.0.1:8000/#why=D2` (use the id from beat 05).
+Olivia's rebooking is D2 and Sam's refused write is D3 in the committed recordings, and Olivia's comes first; beat 05 and the Technical view show the actual id in a live run. For a clean pickup shot, open `http://127.0.0.1:8100/#why=D2` (use the id from beat 05).
 
 ## Technical pass on the rejection (about 15 s, optional)
 
