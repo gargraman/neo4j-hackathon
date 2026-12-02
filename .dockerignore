@@ -10,3 +10,11 @@ tests
 .DS_Store
 .claude
 *.md
+# Not needed by any image (the Dockerfiles copy only context_service, agents, ui, data/opsroom, docker/)
+docs
+scripts
+seed
+.codegraph
+.superpowers
+graphify-out
+node_modules

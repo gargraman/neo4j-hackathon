@@ -7,3 +7,10 @@ data/work/
 .DS_Store
 .claude/settings.local.json
 docker/bin/relate-*
+*.py[cod]
+node_modules/
+# Local tool state: Claude Code worktrees, CodeGraph index, superpowers and graphify output
+.claude/worktrees/
+.codegraph/
+.superpowers/
+graphify-out/
