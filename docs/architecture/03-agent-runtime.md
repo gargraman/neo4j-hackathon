@@ -7,20 +7,23 @@ Think of a night-shift desk worker with no notebook. Every time the phone rings,
 ## The loop (`agents/loop.py`)
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Idle: no LLM_API_KEY / LLM_MODEL
-    Idle --> Idle: sleep 60s (console replay still works)
-
-    [*] --> Poll
-    Poll --> Reset: epoch changed
-    Reset --> Poll: last_seq = 0
-    Poll --> Sleep: nothing relevant
-    Poll --> Settle: cares_about(change)
-    Settle --> Settle: more relevant changes in SETTLE_SECONDS
-    Settle --> Snapshot: burst over
-    Snapshot --> Turn: changes_since(0) minus own writes
-    Turn --> Sleep: last_seq = latest_seq
-    Sleep --> Poll: POLL_SECONDS
+flowchart TD
+    S([process start]) --> K{LLM key and<br/>model set?}
+    K -- no --> I[Idle: sleep 60 s forever<br/>console replay still works]
+    K -- yes --> P[Poll<br/>changes_since last_seq]
+    P --> E{epoch<br/>changed?}
+    E -- yes --> R[Reset<br/>last_seq = 0, re-read from 0]
+    R --> W
+    E -- no --> W{any change<br/>cares_about?}
+    W -- no --> U
+    W -- yes --> ST[Settle<br/>wait SETTLE_SECONDS]
+    ST --> M{more relevant<br/>changes arrived?}
+    M -- yes --> ST
+    M -- no --> SN[Snapshot<br/>changes_since 0, drop own writes]
+    SN --> T[Turn<br/>one model tool loop]
+    T --> U[last_seq = latest_seq]
+    U --> Z[sleep POLL_SECONDS]
+    Z --> P
 ```
 
 | Step | What it does | Why |
@@ -48,7 +51,7 @@ The passenger desk ignores the operator's K1 on purpose. That keeps the story in
 flowchart TD
     A[system prompt + rendered changes] --> B[responses.create<br/>tools = 5 strict tools]
     B --> C{function calls?}
-    C -- yes --> D[ToolExecutor.call<br/>POST /tools/name, X-Epoch]
+    C -- yes --> D[ToolExecutor.call<br/>POST /tools/name<br/>header X-Epoch]
     D --> E{epoch_changed,<br/>or 2nd stale_write?}
     E -- yes --> X[end turn<br/>2nd stale: post note to operator]
     E -- no --> F[append outputs] --> G{"rounds under budget?"}

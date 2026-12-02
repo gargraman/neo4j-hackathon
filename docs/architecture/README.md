@@ -19,11 +19,13 @@ This folder is the dev team's map. The full design rationale is in [`ops-room-de
 ```mermaid
 flowchart TB
     subgraph People
+        direction LR
         OP([Operator<br/>browser])
-        DEV([Developer<br/>terminal])
+        DEV([Developer<br/>scripts])
     end
 
-    subgraph Agents["Agents (3 processes, one image, ROLE env)"]
+    subgraph Agents["Agents x3 (one image, ROLE env)"]
+        direction LR
         AC[Aircraft planner]
         CR[Crew scheduler]
         PX[Passenger desk]
@@ -31,28 +33,29 @@ flowchart TB
 
     LLM[(OpenAI<br/>Responses API)]
 
-    subgraph CS["context_service (FastAPI, :8000)"]
+    subgraph CS["context_service :8000 (only Relate client)"]
+        direction LR
+        UI[console<br/>ui/ static]
+        ADMIN["admin, queries,<br/>replay, metrics"]
+        BUS[event bus<br/>/events SSE]
         TOOLS[5 tools<br/>/tools/*]
         LOCK{{one asyncio.Lock}}
-        BUS[event bus<br/>/events SSE]
-        ADMIN["/admin, /queries,<br/>/replay, /metrics"]
-        UI[console<br/>ui/ static]
+        TOOLS -- "events" --> BUS
+        TOOLS --> LOCK
     end
 
-    REL[(relate serve<br/>directory store<br/>:7474)]
+    REL[(relate serve<br/>directory store :7474)]
 
-    AC & CR & PX -- "HTTP, X-Agent-Id, X-Epoch" --> TOOLS
-    AC & CR & PX <-- "tool calls" --> LLM
-    TOOLS --> LOCK -- "Query API v2" --> REL
-    TOOLS -- "Fact / Decision / Read events" --> BUS
-    OP -- "page load" --> UI
-    BUS -- SSE --> OP
+    OP -- "load page" --> UI
     OP -- "delay F12, mode, reset" --> TOOLS
-    OP --> ADMIN
-    DEV -- "rehearse.py, watch_events.py" --> CS
+    OP -- "subscribe SSE" --> BUS
+    DEV -- "rehearse, watch" --> ADMIN
+    Agents -- "tool calls<br/>X-Agent-Id, X-Epoch" --> TOOLS
+    Agents -. "model turns" .-> LLM
+    LOCK -- "Query API v2" --> REL
 ```
 
-**Legend.** The arrows are the only paths. Agents never call each other or Relate. The console never calls Relate. Only the context service holds a Relate client.
+**Legend.** Arrows point from caller to callee. They are the only paths. Agents never call each other or Relate. The console never calls Relate. Only the context service holds a Relate client.
 
 ## Components: why each one exists
 

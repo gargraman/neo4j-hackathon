@@ -35,7 +35,7 @@ flowchart LR
     DE -- BASED_ON --> FA
 ```
 
-**Legend.** Solid lines change during an incident. The dotted `ORIGINALLY_BOOKED_ON` never changes, so reset can rebuild `BOOKED_ON` from it. `NEXT_LEG` is derived at seed time from each aircraft's flights in departure order, not typed in.
+**Legend.** Solid lines change during an incident. The dotted `ORIGINALLY_BOOKED_ON` never changes, so reset can rebuild `BOOKED_ON` from it. `NEXT_LEG` is derived at seed time from each aircraft's flights in departure order, not typed in. `Counter` is one node with no edges: every write statement increments it in place.
 
 ## Versioning: two numbers
 

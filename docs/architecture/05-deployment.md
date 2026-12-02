@@ -5,38 +5,38 @@
 ## Runtime topology (Docker Compose)
 
 ```mermaid
-flowchart TB
-    subgraph Host["host, 127.0.0.1 only"]
-        B([browser])
-    end
+flowchart LR
+    B([browser<br/>127.0.0.1 only])
 
     subgraph Core["default profile"]
-        R[(relate<br/>:7474 http, :7687 bolt)]
-        C[context<br/>:8000<br/>healthcheck /healthz]
-        A1[agent-aircraft<br/>:9100 metrics]
-        A2[agent-crew<br/>:9100 metrics]
-        A3[agent-passenger<br/>:9100 metrics<br/>DEMO_STAGGER 10]
-    end
-
-    subgraph Obs["obs profile (opt-in)"]
-        P[prometheus :9090<br/>scrape 5 s]
-        G[grafana :3001<br/>Ops Room dashboard]
-        LF[langfuse-web :3000<br/>+ worker]
-        LS[(postgres, clickhouse,<br/>redis, minio)]
+        direction LR
+        subgraph AG["agents x3, :9100 metrics"]
+            direction TB
+            A1[aircraft]
+            A2[crew]
+            A3[passenger<br/>DEMO_STAGGER 10]
+        end
+        C[context :8000<br/>healthcheck /healthz]
+        R[(relate<br/>:7474 http<br/>:7687 bolt)]
+        AG -- tools --> C
+        C -- "Query API v2" --> R
     end
 
     OAI[(OpenAI API)]
 
-    A1 & A2 & A3 -- "tools" --> C
-    C -- "Query API v2" --> R
-    A1 & A2 & A3 -- "model calls" --> OAI
-    B -- ":8000 console + SSE" --> C
-    P -- "/metrics" --> C
-    P -- ":9100" --> A1 & A2 & A3
-    G --> P
-    A1 & A2 & A3 -. "traces, if keys set" .-> LF
-    LF --> LS
-    B -.-> G & LF
+    subgraph Obs["obs profile, opt-in"]
+        direction TB
+        G[grafana :3001] --> P[prometheus :9090<br/>scrape 5 s]
+        LF[langfuse :3000<br/>+ worker] --> LS[(postgres, clickhouse,<br/>redis, minio)]
+    end
+
+    B -- "console + SSE" --> C
+    B -.-> G
+    B -.-> LF
+    AG -- "model calls" --> OAI
+    P -. scrape .-> C
+    P -. scrape .-> AG
+    AG -. "traces, if keys set" .-> LF
 ```
 
 **Start order:** `relate` healthy → `context` healthy (`/healthz` reaches Relate) → agents. Agents with no `LLM_API_KEY` / `LLM_MODEL` idle, so the console still serves replays.

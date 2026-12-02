@@ -20,7 +20,10 @@ sequenceDiagram
     S->>S: burn id D-n (kept even if rejected)
     S->>R: FLIGHT_STATE, FACTS_EXIST, PASSENGER_LEG, REBOOK_VALID
     R-->>S: rows
-    S->>S: unknown id: 4xx with a hint (no write)
+    break any id unknown or not a valid alternative
+        S--)S: emit Decision rejected
+        S-->>M: 4xx + hint (no write, D-n stays burned)
+    end
     S->>S: clamp base_seq to the agent's real read
     S->>R: guarded statement with base_seq, enforce
     alt rows returned

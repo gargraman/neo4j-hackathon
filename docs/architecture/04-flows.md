@@ -31,14 +31,16 @@ sequenceDiagram
     PX->>G: D2 rebook Olivia onto F34, base 3
     G-->>PX: accepted, seq 7 (F34 ctx_seq was 2)
     PX->>G: K6 missed_connection Sam (seq 8)
+    rect rgba(220, 50, 50, 0.15)
     PX->>G: D3 rebook Sam onto F56, base 3
     G-->>PX: 0 rows: 409 stale_write (5 ≤ 3 is false)
+    end
     PX->>G: get_context F56, alternatives Sam @8
     G-->>PX: no workable flight
     PX->>G: K7 note on F60: operator, help Sam (seq 9)
 ```
 
-`@n` is the `read_at_seq` of a model read. D3 burned its id but left nothing in the store.
+`@n` is the `read_at_seq` of a model read. The shaded step is the guard firing. D3 burned its id but left nothing in the store.
 
 The console's story strip has five beats, derived in `state.js` `deriveBeats`:
 
@@ -59,25 +61,27 @@ Everything up to D3 is identical. At D3 `$enforce = false`, so the guard is skip
 ## Operator journeys in the console
 
 ```mermaid
-flowchart LR
-    L[Open 127.0.0.1:8000] --> H{agents in<br/>/healthz?}
-    H -- no --> W[Watch it<br/>replay only]
-    H -- yes --> C{choose}
-    C --> W
-    C --> RL[Run it live]
+flowchart TD
+    L[Open 127.0.0.1:8000] --> H{agents listed<br/>in /healthz?}
+    H -- no --> W
+    H -- yes --> C{operator picks}
+    C -- Watch it --> W
+    C -- Run it live --> T
 
-    W --> RP[GET /replay/mode<br/>live SSE closed]
-    RP --> ST[Back / Next / Autoplay<br/>badge: Replay of a recorded live run]
+    subgraph Replay["Watch it: replay"]
+        W[GET /replay/mode<br/>live SSE closed] --> ST[Back, Next, Autoplay<br/>badge always visible]
+    end
 
-    RL --> T[pick On/Off<br/>POST /admin/mode]
-    T --> RS[POST /admin/reset<br/>epoch + 1]
-    RS --> K1[POST /tools/post_fact<br/>as operator: F12 +90]
-    K1 --> LV[SSE events drive<br/>story, timeline, board]
-    LV --> Q[quiet 25 s after a decision]
+    subgraph Live["Run it live"]
+        T[set On/Off<br/>POST /admin/mode] --> RS[POST /admin/reset<br/>epoch + 1]
+        RS --> K1[operator fact<br/>F12 +90]
+        K1 --> LV[SSE drives story,<br/>timeline, board]
+        LV --> Q[quiet 25 s<br/>after a decision]
+    end
 
-    ST --> SUM[Summary card:<br/>shared vs baseline]
+    ST --> SUM[Summary card<br/>shared vs baseline]
     Q --> SUM
-    SUM --> WHY[Why? on any decision<br/>run_query why]
+    SUM --> WHY[Why? on a decision<br/>run_query why]
 ```
 
 | Journey | Needs | Notes |
