@@ -49,6 +49,11 @@ class Metrics:
         r = self.registry = CollectorRegistry()
         self.stale = Counter("opsroom_stale_writes_rejected_total", "Stale writes rejected", ["agent"], registry=r)
         self.conflicts = Counter("opsroom_conflicting_actions_total", "Conflicting actions written", ["mode"], registry=r)
+        # Create the headline series at 0, so a clean run reads "shared 0" in Grafana, not "No data".
+        for mode in ("shared", "baseline"):
+            self.conflicts.labels(mode)
+        for agent in ("aircraft", "crew", "passenger"):
+            self.stale.labels(agent)
         self.writes = Counter("opsroom_writes_total", "Writes", ["agent", "kind", "result"], registry=r)
         self.seq = Gauge("opsroom_context_seq", "Current sequence number", registry=r)
         self.lag = Histogram("opsroom_context_lag_seq", "Seqs behind at write time", ["agent"],
