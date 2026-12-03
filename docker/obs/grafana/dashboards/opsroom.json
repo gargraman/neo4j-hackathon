@@ -46,8 +46,11 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 10,
-            "showPoints": "never"
-          }
+            "showPoints": "never",
+            "axisSoftMax": 1
+          },
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       }
@@ -84,8 +87,11 @@
             "drawStyle": "line",
             "lineWidth": 2,
             "fillOpacity": 10,
-            "showPoints": "never"
-          }
+            "showPoints": "never",
+            "axisSoftMax": 1
+          },
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       }
