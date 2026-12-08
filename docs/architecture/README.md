@@ -33,7 +33,7 @@ flowchart TB
 
     LLM[(OpenAI<br/>Responses API)]
 
-    subgraph CS["context_service :8000 (only Relate client)"]
+    subgraph CS["context_service :8100 (only Relate client)"]
         direction LR
         UI[console<br/>ui/ static]
         ADMIN["admin, queries,<br/>replay, metrics"]

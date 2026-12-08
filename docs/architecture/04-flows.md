@@ -62,7 +62,7 @@ Everything up to D3 is identical. At D3 `$enforce = false`, so the guard is skip
 
 ```mermaid
 flowchart TD
-    L[Open 127.0.0.1:8000] --> H{agents listed<br/>in /healthz?}
+    L[Open 127.0.0.1:8100] --> H{agents listed<br/>in /healthz?}
     H -- no --> W
     H -- yes --> C{operator picks}
     C -- Watch it --> W

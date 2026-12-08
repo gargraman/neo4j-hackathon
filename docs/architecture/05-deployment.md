@@ -16,7 +16,7 @@ flowchart LR
             A2[crew]
             A3[passenger<br/>DEMO_STAGGER 10]
         end
-        C[context :8000<br/>healthcheck /healthz]
+        C[context<br/>host :8100<br/>in Compose :8000<br/>healthcheck /healthz]
         R[(relate<br/>:7474 http<br/>:7687 bolt)]
         AG -- tools --> C
         C -- "Query API v2" --> R
@@ -38,6 +38,8 @@ flowchart LR
     P -. scrape .-> AG
     AG -. "traces, if keys set" .-> LF
 ```
+
+**Ports:** the console is on host port **8100** (`CONTEXT_PORT`). Inside Compose the service still listens on 8000, so agents use `http://context:8000`. That traffic stays on the container network.
 
 **Start order:** `relate` healthy → `context` healthy (`/healthz` reaches Relate) → agents. Agents with no `LLM_API_KEY` / `LLM_MODEL` idle, so the console still serves replays.
 
@@ -93,7 +95,7 @@ Langfuse only traces when the two `LANGFUSE_INIT_PROJECT_*` lines in `.env` are 
 
 ## Security posture (local demo, stated plainly)
 
-- Every port binds to `127.0.0.1`. `/admin/*` has no auth. Don't expose port 8000.
+- Every port binds to `127.0.0.1`. `/admin/*` has no auth. Don't expose port 8100.
 - Langfuse and Relate credentials in Compose are public demo defaults. Local use only.
 - Agents can't run arbitrary Cypher. `run_query` accepts only the catalogue names.
 - The Relate image pins v1.2.0 and verifies its SHA-256 at build time.
