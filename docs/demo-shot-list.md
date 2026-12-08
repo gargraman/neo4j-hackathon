@@ -1,77 +1,93 @@
 # Ops Room demo video: shot list
 
-Target: about 2:00. Two takes (shared, then baseline), plus a short Technical pass on the rejection, cut together. Voiceover is about 290 words, which at a calm pace fits the runtime.
+**Target: 1:55** (the rules allow 1 to 2 minutes). One shared take, a short Technical and Graph pass, and the end state of a baseline take, cut together. Voiceover is about 280 words at a calm pace.
 
-The console has two views. **Story** (the default) is what a viewer who has never seen an ops desk reads: a narrator line says what just happened, and there are no ids. Flights are named the way travellers say them ("the 2:30 pm to Seattle"), and the flight board shows "2:30 pm" over a faint F56. **Technical** adds ids, graph versions, read chips and the guard clause. Record the main takes in Story and switch to Technical only for shot 9.
+**The story in one line:** three agents share one graph and never message each other. One acts on old information, and Relate refuses the write. With the check off, the same mistake gets saved.
 
-The two passengers are easy to remember: **Olivia** is flying to **Oakland**, **Sam** to **Seattle**.
+**Names to remember:** **Olivia** flies to **Oakland**, **Sam** to **Seattle**. The console's **Story** view (the default) names flights the way travellers do, "the 2:30 pm to Seattle". **Technical** shows the ids (F56), versions and the guard. Record in Story; switch to Technical only for shot 9.
+
+## What the judges should see
+
+| Feature | Shot |
+|---|---|
+| Three separate agents, coordinating only through one Relate graph | 2 |
+| Multi-hop Cypher doing the reasoning: rotation path, duty arithmetic, `point.distance` | 4, 5, 6 |
+| The stale-write guard: the database refuses a write based on old information | 7 |
+| Provenance: **Why?** walks from a decision to the facts and the agents behind them | 8 |
+| The guard is a clause in the write's own Cypher, with the real numbers | 9 |
+| The graph Relate stores; a refused write leaves no trace | 10 |
+| A/B proof: same agents with the check off, and the clash gets saved | 11 |
+| One command to run, and a replay that needs no API key | 12 |
 
 ## Before you record
 
 | Check | Why |
 |---|---|
-| Laptop on power, lid open, `caffeinate -dims` running | Mac sleep caused every void rehearsal run |
-| `docker compose up --build` already done, console open at `http://127.0.0.1:8100/` | No build or startup on camera |
-| Chrome in full screen (Ctrl+Cmd+F) at 100% zoom, in a fresh profile (no extensions or bookmarks bar), dark theme. On a 16-inch MacBook Pro that gives a 1728×1117 page. Aim for a page at least 1100 px tall; zoom out to 90% if the screen is smaller. | The timeline needs the full height |
-| One warm-up run, then **Start over** | The first model calls after startup are slower |
-| Screen recorder: 1080p, 30 fps, cursor highlight on | The hover on the rejection card and the term tooltips are part of the story |
-| Do not touch the **Relate's check** toggle mid-run | It is locked while a run is going anyway; the toggle applies to the next run |
-| No agents or no API key? Use **Watch replay** instead | The console plays a recording of a real live run, always labelled **Replay of a recorded live run**. Keep that badge in frame and say it is a replay. |
+| Laptop on power, lid open, `caffeinate -dims` running | Every void rehearsal run was the Mac sleeping |
+| `docker compose up --build` done, console open at `http://127.0.0.1:8100/` | No startup on camera |
+| Chrome full screen (Ctrl+Cmd+F), 100% zoom, fresh profile, dark theme. The page should be at least 1100 px tall (1728×1117 on a 16-inch MacBook Pro); zoom to 90% on a smaller screen | The timeline needs the height |
+| One warm-up run, then **Start over** | The first model calls after startup are slow |
+| Recorder at 1080p, 30 fps, cursor highlight on | Hovers and clicks are part of the story |
+| No API key? Use **Watch replay** | It plays a real recorded run, labelled **Replay of a recorded live run**. Keep the label in frame and say it is a replay |
 
-A live shared run takes about 63 to 66 s of real time (measured over the Dec 1 runs, 62 to 69 s), and there are quiet gaps (about 17 s between the first delay and the knock-on delays) while the models think. **Jump-cut the gaps**, and put a small "sped up, model thinking time cut" caption on the first cut. Everything on screen is real; only waiting is removed. A replay has no gaps: step it with **Next**, or press **Autoplay** (space).
+A live run takes about 60 to 90 s, with quiet gaps while the models think. **Jump-cut the gaps** and caption the first cut "sped up, model thinking time cut". Everything on screen is real; only waiting is removed. A replay has no gaps: step with **Next** or press space for **Autoplay**.
 
-## Take 1: Relate's check on (shared context)
+## Take 1: Relate's check on (shared)
 
-| # | Time | On screen / action | Voiceover |
+| # | Time | On screen | Voiceover |
 |---|---|---|---|
-| 1 | 0:00-0:10 | Console, empty state. Slow move from the title to the intro line: "When software agents share information, the dangerous mistake is acting on news that changed a second ago." | "When AI agents share live data, the dangerous bug isn't a wrong answer. It's a right answer built on data that changed a second ago." |
-| 2 | 0:10-0:22 | Hover **Relate** in the header so its one-sentence explanation shows, then the four agent names in the timeline lane headers (Operator, Aircraft planner, Crew scheduler, Passenger desk). | "Three agents run an airline's disruption desk: aircraft, crew and passengers. They never message each other. The only thing they share is one versioned graph in Relate." |
-| 3 | 0:22-0:32 | Click **Run it live**. The **Now:** line reads "The operator reports the 8:00 am to Denver is 90 min late, so later flights may be hit too." Beat 01 lights up. | "An operator delays the 8 am to Denver by ninety minutes. That's the only human input." |
-| 4 | 0:32-0:42 | *(cut the gap)* The narrator line: "The plane on the 8:00 am to Denver flies the 11:15 am to San Francisco and the 2:30 pm to Seattle next. Both are late too." Beat 02 reads "The 11:15 am and the 2:30 pm late too"; both rows turn late on the flight board. | "The aircraft planner follows that plane's rotation and marks the next two flights late." |
-| 5 | 0:42-0:54 | The narrator line: the crew scheduler cancels the 2:30 pm to Seattle because its crew can't legally fly it. Beat 03 reads "The 2:30 pm cancelled, the crew would work too long"; the 2:30 pm row is struck through on the board. | "The crew scheduler does the duty-time sum: crew C7 would work sixty minutes past its legal hours, so it cancels the 2:30 to Seattle." |
-| 6 | 0:54-1:02 | Beat 05: the Passenger desk moves Olivia to the 11:15 am to San Francisco instead of Oakland. This is the first thing the desk does after the cancellation. | "The passenger desk looked at the flights before the cancellation. It moves Olivia onto a flight that still works." |
-| 7 | 1:02-1:18 | The red card in the Passenger desk lane: "Blocked by Relate: this change was based on old information." The narrator line: "The passenger desk tries to put Sam on the 2:30 pm to Seattle, but that flight was cancelled after it last looked. Its information is out of date, so Relate refuses and nothing is saved." Hold for two seconds. Beat 04 reads **Old information blocked**. A later card says Sam needs a person's help. | "Then it tries to put Sam on the 2:30 to Seattle, which was cancelled after it last looked. Every write carries the version it read. The check is inside the write's own query, so the database refuses it. Nothing is saved. It looks again, finds no flight for Sam, and asks a person." |
-| 8 | 1:18-1:30 | Click **Why?** on Olivia's rebooking. Story shows a short paragraph: it cites the operator's and the aircraft planner's reports, and says the desk never spoke to them. Both source cards light up. | "Ask why, and one graph traversal walks from the decision to the facts and the agents that reported them. Evidence from two agents the passenger desk never spoke to." |
+| 1 | 0:00-0:08 | Empty console. Hold on the intro line: "When software agents share information, the dangerous mistake is acting on news that changed a second ago." | "When AI agents share live data, the dangerous bug isn't a wrong answer. It's a right answer built on stale data." |
+| 2 | 0:08-0:17 | Hover **Relate** in the header to show its tooltip, then pan across the four lanes: Operator, Aircraft planner, Crew scheduler, Passenger desk. | "Three agents run an airline's disruption desk. They never message each other. All they share is one versioned graph in Relate." |
+| 3 | 0:17-0:24 | Click **Run it live**. The **Now:** line: "The operator reports the 8:00 am to Denver is 90 min late, so later flights may be hit too." Beat 01 lights. | "An operator delays the 8 am to Denver by ninety minutes. That's the only human input." |
+| 4 | 0:24-0:32 | *(cut the gap)* Beat 02, "The 11:15 am and the 2:30 pm late too". Both rows turn late on the flight board. | "The aircraft planner follows the plane's rotation, a variable-length path in the graph, and marks the next two flights late." |
+| 5 | 0:32-0:41 | Beat 03, "The 2:30 pm cancelled, the crew would work too long". That row is struck through. | "The crew scheduler does the duty-time arithmetic in Cypher: the crew would run sixty minutes over, so it cancels the 2:30 to Seattle." |
+| 6 | 0:41-0:48 | Beat 05: the Passenger desk moves Olivia to the 11:15 am to San Francisco instead of Oakland. | "The passenger desk moves Olivia to San Francisco. A `point.distance` query finds it seventeen kilometres from Oakland." |
+| 7 | 0:48-1:03 | **The key shot.** The red card in the Passenger desk lane: "Blocked by Relate: this change was based on old information." Hold two seconds. Beat 04 reads **Old information blocked**. A later card says Sam needs a person's help. | "Then it tries to put Sam on the 2:30 to Seattle, cancelled after it last looked. The write carries the version it read, so Relate refuses it. Nothing is saved. The agent re-checks and asks a person." |
+| 8 | 1:03-1:13 | Click **Why?** on Olivia's rebooking. The panel cites the operator's and the aircraft planner's reports; both source cards light up. | "Ask why, and one graph traversal walks from the decision to its evidence: reports from two agents the passenger desk never spoke to." |
 
-Olivia's rebooking is D2 and Sam's refused write is D3 in the committed recordings, and Olivia's comes first; beat 05 and the Technical view show the actual id in a live run. For a clean pickup shot, open `http://127.0.0.1:8100/#why=D2` (use the id from beat 05).
+## Technical and Graph pass
 
-## Technical pass on the rejection (about 15 s, optional)
-
-| # | Time | On screen / action | Voiceover |
+| # | Time | On screen | Voiceover |
 |---|---|---|---|
-| 9 | 1:30-1:45 | Switch to **Technical** (header). Reads are chips placed at the graph version they saw: the `3 reads` chip (click it to list each read) sits just above the cancellation (D1), which is the version Sam's rebooking was based on. Scroll to the red rejection card: the **guard line** shows the real clause cut from the store's write query, with the numbers filled in, `5 <= 3`, false. The card is flagged "Rejected by Relate (nothing written)". | "Here is the same moment with the numbers. The 2:30 to Seattle is flight F56 here. The agent's read was at version three. F56 had moved to version five. The clause in the write's own Cypher evaluates to false, so no row matches and nothing is written." |
+| 9 | 1:13-1:26 | Switch to **Technical**. Scroll to the red card: the guard line shows the clause cut from the real write query, with the numbers filled in, `5 <= 3`, false. The card says "Rejected by Relate (nothing written)". | "Same moment, with numbers. The agent read F56 at version three; it was already at five. The check is a clause in the write's own Cypher. False, so nothing is written." |
+| 10 | 1:26-1:35 | Click **Graph** next to **Timeline**. Agent, Fact, Decision and Flight nodes and their links. The refused write is a faint dashed outline, not a node. | "This is the graph Relate stores: who reported what, and which decision rests on which fact. The refused write left no trace." |
 
 ## Take 2: Relate's check off (baseline)
 
-Record a full baseline run separately, or step the baseline replay with **Watch replay** then **Check off**. Use only its end state in the edit.
+Record a baseline run separately (click **Off** next to **Relate's check**, then **Run it live**), or step the baseline replay. Use only its end state.
 
-| # | Time | On screen / action | Voiceover |
+| # | Time | On screen | Voiceover |
 |---|---|---|---|
-| 10 | 1:45-1:55 | Click **Off** next to **Relate's check**, then **Run it live**. Cut to the end state: beat 04 is red (**Clash**), the card says Sam is booked onto a cancelled flight, **Clashes** reads 1. | "Same agents, same timing, check off. Sam is booked onto a flight that no longer exists." |
-| 11 | 1:55-2:08 | Step the replay to its last step (or let a live run go quiet): the **What the shared graph changed** summary card appears. Rows that differ come first: Sam (asked a person for help, versus booked onto a cancelled flight, then passed to a person) and the changes based on old information (1 refused by Relate, nothing saved, versus 1 saved anyway). Olivia's row is the same either way: rebooked to San Francisco, 17 km from Oakland. End on the repo URL as a caption. | "Rehearsed live on Dec 1 with the check inside the database: five of five shared runs clean, four of four baseline runs with the clash. One `docker compose up`, and you can watch it with no key at all." |
+| 11 | 1:35-1:46 | Beat 04 is red, **Clash**; the card says Sam is booked onto a cancelled flight; **Clashes** reads 1. Step to the end: the **What the shared graph changed** card puts Sam's two outcomes side by side. | "Same agents, same timing, check off. Sam is booked onto a flight that no longer exists. The only difference is the check inside the database." |
+| 12 | 1:46-1:55 | Caption with the repo URL and `docker compose up`. | "One command runs it; the replay needs no key. Rehearsed live: five of five shared runs clean, four of four baseline clashes." |
 
-## Bonus shots (cut if over time)
+Olivia's rebooking is D2 and Sam's refused write is D3 in the recordings; in a live run, beat 05 shows the actual id. For a pickup shot of shot 8, open `http://127.0.0.1:8100/#why=D2`.
+
+## Optional extras (only if under time, or for the Devpost gallery)
+
+Both need `docker compose --profile obs up --build`.
 
 | Shot | What to show | Line |
 |---|---|---|
-| Graph tab | Click **Graph** next to **Timeline**. The nodes and relationships fill in as the agents write: Agent, Fact, Decision, Flight. The refused write is a faint dashed "refused" outline with a dashed link, not a node: nothing was added to the graph. | "This is the graph Relate actually stores. A refused write leaves no trace in it." |
-| Grafana | With `docker compose --profile obs up --build`, open `http://127.0.0.1:3001`. Point at **Outdated writes blocked, by agent** (1 for the passenger desk) and **Conflicting actions, by mode** (0 in shared). | "Every run is measured. One outdated write blocked, zero conflicts." |
-| Langfuse | Open `http://127.0.0.1:3000` (needs the two `LANGFUSE_INIT_PROJECT_*` lines uncommented in `.env`). Open the `turn:passenger` trace and the `record_decision` span whose output says `stale_write`. | "And here is the model's own turn, with the refused call inside it." |
+| Grafana, `http://127.0.0.1:3001` | **Outdated writes blocked**: the passenger line (green) steps 0 to 1. **Conflicting actions**: shared (green) stays 0; after a baseline run, baseline (red) steps to 1. | "Every run is measured: one outdated write blocked, zero clashes." |
+| Langfuse, `http://127.0.0.1:3000` (log in `demo@opsroom.local` / `opsroom-demo`) | The `turn:passenger` trace and its red `tool:record_decision` span whose output says `stale_write` with `"enforced_by": "relate"`. Needs the two `LANGFUSE_INIT_PROJECT_*` lines in `.env`. | "And here is the model's own turn, with the refused call inside it." |
 
-## Shots to grab as stills (thumbnail, Devpost gallery)
+For a clean Grafana chart: `docker compose restart context` (zeroes the counters), wait 5 minutes with the lid open, set Grafana to **Last 5 minutes**, then run. If port 3000 is taken, set `LANGFUSE_PORT` in `.env` (e.g. 3100) and use that port.
 
-1. Story view at the rejection step: the narrator line, the red card and the lit beats (this is `docs/img/console.png`).
-2. The Why? panel with the two source cards highlighted.
-3. Technical view with the `3 reads` chip above the cancellation and the guard line `5 <= 3`.
-4. Baseline end state with the red **Clash** beat, and the summary card.
-5. The Graph tab after a shared run.
+## Stills for the thumbnail and Devpost gallery
 
-## If something goes wrong on a take
+1. Story view at the refusal: narrator line, red card, lit beats (this is `docs/img/console.png`).
+2. The Why? panel with both source cards lit.
+3. Technical view with the guard line `5 <= 3`.
+4. The Graph tab after a shared run.
+5. Baseline end state: red **Clash** beat and the summary card.
+
+## If a take goes wrong
 
 | Symptom | Do |
 |---|---|
-| **Run it live** is greyed out | No agents are connected (no key, or they are still starting). Wait a few seconds, check `docker compose ps`, or use **Watch replay**. |
-| No card after the first delay for more than 40 s | The laptop slept or the API stalled. **Start over** and run again. |
-| Beat 04 never lights up in shared mode | The race went the other way (rare). Start over and re-run. Don't fake it. |
-| Olivia's rebook missing | Re-run. In rehearsals this didn't happen after the prompt fixes, but the model is not deterministic. |
-| "Context service unreachable" banner | `docker compose ps`; restart with `docker compose up -d`. |
+| **Run it live** is greyed out | No agents connected (no key, or still starting). Check `docker compose ps`, or use **Watch replay** |
+| Nothing after the first delay for 40 s | The laptop slept or the API stalled. **Start over** |
+| Beat 04 never lights in shared mode | The race went the other way (rare). Start over. Don't fake it |
+| Olivia's rebooking missing | Re-run; the model is not deterministic |
+| "Context service unreachable" banner | `docker compose up -d` |
