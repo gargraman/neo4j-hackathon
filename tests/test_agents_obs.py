@@ -54,7 +54,7 @@ def test_tracer_unreachable_then_recovers():
         return fake
 
     tracer = LangfuseTracer("http://lf.test", "pk", "sk", probe=iter([False, True]).__next__,
-                            client_factory=factory)
+                            client_factory=factory, probe_every=0)
     with tracer.turn("crew", {"mode": "shared"}) as trace:  # probe says no: silent no-op
         trace.generation("m", [], [], None)
         trace.tool("run_query", {}, {})

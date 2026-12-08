@@ -96,6 +96,9 @@ def main() -> None:
                                                role=role, mode=res.get("mode"),
                                                latest_seq=turn_seq, tracer=tracer)
                 log.info("turn done, %d tool calls", n)
+                # The model was shown everything up to turn_seq, so don't wake again on it.
+                if everything.get("epoch") == epoch:
+                    res = {**res, "latest_seq": max(res["latest_seq"], turn_seq)}
             last_seq = res["latest_seq"]
         except httpx.HTTPError as e:
             log.warning("context service unreachable: %s", e)

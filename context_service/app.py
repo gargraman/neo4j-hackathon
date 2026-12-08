@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -26,6 +27,7 @@ from context_service import queries as Q
 from context_service.relate_client import RelateClient, RelateError
 from context_service.tools_schema import AGENT_IDS, DECISION_KINDS, FACT_KINDS
 
+log = logging.getLogger("context_service")
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
 UI_FILE = os.path.join(UI_DIR, "index.html")
 MAX_TEXT = 200  # the prompt asks for 120; the service tolerates a little more
@@ -170,7 +172,8 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
         try:
             for fid in dict.fromkeys(ids):
                 rows += await run("flight_row", Q.FLIGHT_ROW, {"flight": fid})
-        except Exception:
+        except Exception as e:  # noqa: BLE001
+            log.warning("flights_changed read failed for %s: %s", ids, e)
             return []
         return rows
 

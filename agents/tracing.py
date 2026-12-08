@@ -3,7 +3,7 @@
 NullTracer is the default and does nothing. LangfuseTracer is opt-in (Langfuse v3 SDK, OTel based):
 tracer_from_env() returns it only when LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY are set and the
 SDK imports. Every Langfuse call is wrapped so a tracing problem can never break an agent turn.
-Langfuse may start after the agents, so the health probe runs at the start of each turn until the
+Langfuse may start after the agents, so the health probe runs at the start of a turn (at most every 30 s) until the
 first success; until then the tracer behaves as NullTracer and logs the first failure only.
 """
 
@@ -12,12 +12,14 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any, Callable, ContextManager, Iterator, Protocol
 
 import httpx
 
 log = logging.getLogger("agent")
+PROBE_EVERY = 30.0  # seconds between Langfuse health probes until the first success
 
 
 class TurnTrace(Protocol):
@@ -85,12 +87,15 @@ class _LangfuseTrace:
 class LangfuseTracer:
     def __init__(self, host: str, public_key: str, secret_key: str,
                  probe: Callable[[], bool] | None = None,
-                 client_factory: Callable[..., Any] | None = None) -> None:
+                 client_factory: Callable[..., Any] | None = None,
+                 probe_every: float = PROBE_EVERY) -> None:
+        self.probe_every = probe_every
         self.host, self.public_key, self.secret_key = host.rstrip("/"), public_key, secret_key
         self.probe = probe or self._health
         self.client_factory = client_factory or self._default_client
         self.client: Any = None
         self.warned = False
+        self.next_probe = 0.0  # monotonic time of the next health probe while Langfuse is down
 
     def _health(self) -> bool:
         return httpx.get(f"{self.host}/api/public/health", timeout=2.0).status_code == 200
@@ -102,6 +107,11 @@ class LangfuseTracer:
     def _ready(self) -> bool:
         if self.client is not None:
             return True
+        # The probe blocks the turn (up to 2 s), so a down Langfuse is retried at most every probe_every seconds.
+        now = time.monotonic()
+        if now < self.next_probe:
+            return False
+        self.next_probe = now + self.probe_every
         try:
             ok = bool(self.probe())
             if ok:
