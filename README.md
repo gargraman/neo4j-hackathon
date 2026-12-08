@@ -288,11 +288,25 @@ tests/                     replay + negative paths against a real relate serve; 
 ops-room-design-document.md  the full design, with revision notes for where the build differs
 ```
 
+## Relate capabilities, third-party tools and AI use
+
+**Relate capabilities used:** directory-mode store served by `relate serve`; the HTTP Query API (v2); Cypher with variable-length paths, temporal arithmetic, `point` values with a point index and `point.distance`; constraints; embedded mode (the `relate-db` Python package) to build the seed store; `relate clone` for the single-file snapshot.
+
+**Third-party tools:** Python 3.12, FastAPI, uvicorn, httpx, prometheus_client, the OpenAI Python SDK, uv, pytest, Node.js (console tests), Docker and Docker Compose. The optional `obs` profile adds Prometheus, Grafana, Langfuse and the `langfuse` Python SDK.
+
+**AI used at runtime:** the three agents are driven by OpenAI models through the Responses API (rehearsed with `gpt-5-mini`).
+
+**AI used to build it:** this project was built with significant help from Claude Code (Anthropic). The AI assistant drafted the design document, wrote most of the code, tests, console UI, Docker setup and documentation. The architecture decisions, the scenario and the review of every change were mine.
+
+**Data:** all people, flights and crews are synthetic. The five airports (ORD, DEN, SFO, OAK, SEA) use their real public coordinates.
+
+**Timeline:** the project was started during the contest period (after Nov 11, 2026). No earlier code was reused.
+
 ## Status
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console with Story and Technical views, guided replay of recorded runs, optional Prometheus, Grafana and Langfuse (`obs` profile), 50 Python and 76 UI tests | Demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console with Story and Technical views, guided replay of recorded runs, optional Prometheus, Grafana and Langfuse (`obs` profile), 54 Python and 79 UI tests | Demo video |
 
 ## License
 

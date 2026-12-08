@@ -19,7 +19,7 @@ Three AI agents handle an airline delay through one versioned Relate graph and n
 
 ## Built with (tags)
 
-relate, neo4j, cypher, python, fastapi, openai, docker, server-sent-events, javascript
+relate, neo4j, cypher, python, fastapi, openai, docker, server-sent-events, javascript, prometheus, grafana, langfuse
 
 ---
 
@@ -92,7 +92,7 @@ Ask **Why?** on Olivia's rebooking and one graph traversal walks from the decisi
 
 **Relate capabilities used:** directory-mode store served by `relate serve`; the HTTP Query API (v2); Cypher with variable-length paths, temporal arithmetic, `point` values with a point index and `point.distance`; constraints; embedded mode (the `relate-db` Python package) to build the seed store; `relate clone` for the single-file snapshot.
 
-**Third-party tools:** Python 3.12, FastAPI, uvicorn, httpx, prometheus_client, the OpenAI Python SDK, uv, pytest, Docker and Docker Compose.
+**Third-party tools:** Python 3.12, FastAPI, uvicorn, httpx, prometheus_client, the OpenAI Python SDK, uv, pytest, Node.js (console tests), Docker and Docker Compose. The optional `obs` profile adds Prometheus, Grafana, Langfuse and the `langfuse` Python SDK.
 
 **AI used at runtime:** the three agents are driven by OpenAI models through the Responses API (rehearsed with `gpt-5-mini`).
 
