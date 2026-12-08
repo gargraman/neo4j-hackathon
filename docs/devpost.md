@@ -69,9 +69,9 @@ Ask **Why?** on Olivia's rebooking and one graph traversal walks from the decisi
 
 ### Accomplishments that we're proud of
 
-- Rehearsed live with real models. Shared mode: **7 of 7** valid runs fully clean (the stale write rejected, zero conflicting actions, Olivia rebooked, Why? citing the operator and the aircraft agent). Baseline: **10 of 10** runs with exactly one conflicting action. Void runs, where the laptop slept, are excluded and reported.
+- Rehearsed live with real models, with the guard in the Cypher (Dec 1 to Dec 8, `gpt-5-mini`). Shared mode: **15 of 15** valid runs fully clean (the stale write rejected, zero conflicting actions, Olivia rebooked, Why? citing the operator and the aircraft agent). Baseline: **9 of 9** runs with exactly one conflicting action. One void run, where the laptop slept, is excluded and reported.
 - A rejected write leaves nothing in the store. The only trace is in the event stream and the counters, which is exactly what you want.
-- 21 tests that run the full incident against a real `relate serve` with no API key, including the negative paths.
+- 54 Python tests, including the full incident and its negative paths against a real `relate serve` with no API key, plus 79 console tests.
 - Judges can open `examples/after-incident.rl`, a single-file snapshot of the graph after a clean run, without starting anything.
 
 ### What we learned

@@ -239,12 +239,15 @@ Guards the service enforces no matter what the model sends:
 
 ## Rehearsal results
 
-These are live runs with `gpt-5-mini`, from Dec 1, 2026, with the stale-write guard in the Cypher. A run where no agent acted after the first fact counts as **void** and is left out; none was recorded in this set. Shared is 3 runs from the Task 12 pass plus 2 after the per-turn-read fix, baseline 3 plus 1. A first set on Nov 25, before the guard moved into the Cypher, went 7/7 shared and 10/10 baseline (3 void, all the laptop sleeping).
+Live runs with `gpt-5-mini`, all with the stale-write guard in the Cypher, scored by `scripts/rehearse.py`. A run where no agent acted after the first fact counts as **void** and is left out. Runs started from the console aren't scored.
 
-| Mode | Valid runs | Result |
-| --- | --- | --- |
-| shared (guard on) | 5 | **5/5 fully clean**: Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Olivia rebooked onto F34, and `why` cites `K1` (operator) and `K2` (aircraft) |
-| baseline (guard off) | 4 | **4/4** runs with exactly one conflicting action (Sam rebooked onto the cancelled F56) |
+| Set | Shared (guard on) | Baseline (guard off) | Void |
+| --- | --- | --- | --- |
+| Dec 1 | 5/5 fully clean | 4/4 with the clash | 0 |
+| Dec 2 to Dec 8 | 10/10 fully clean | 5/5 with the clash | 1 (the Mac slept and Docker stopped responding; no result recorded) |
+| **Total** | **15/15** | **9/9** | 1 |
+
+*Fully clean* means Sam's stale write rejected, 0 conflicting actions, F56 cancelled, Olivia rebooked onto F34, and `why` citing `K1` (operator) and `K2` (aircraft). *With the clash* means exactly one conflicting action: Sam rebooked onto the cancelled F56. The Dec 2 to Dec 8 runs took 55 to 116 s. Four shared and three baseline runs are on the final code, after the Dec 8 agent-loop fix (no repeat wake after a turn). A first set on Nov 25, before the guard moved into the Cypher, went 7/7 shared and 10/10 baseline (3 void) and isn't counted here.
 
 A *conflicting action* is a decision whose target flight was already cancelled or full when it was written. The service counts these in both modes (`/admin/stats`, `/metrics`).
 

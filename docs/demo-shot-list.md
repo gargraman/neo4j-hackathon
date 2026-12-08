@@ -59,7 +59,7 @@ Record a baseline run separately (click **Off** next to **Relate's check**, then
 | # | Time | On screen | Voiceover |
 |---|---|---|---|
 | 11 | 1:35-1:46 | Beat 04 is red, **Clash**; the card says Sam is booked onto a cancelled flight; **Clashes** reads 1. Step to the end: the **What the shared graph changed** card puts Sam's two outcomes side by side. | "Same agents, same timing, check off. Sam is booked onto a flight that no longer exists. The only difference is the check inside the database." |
-| 12 | 1:46-1:55 | Caption with the repo URL and `docker compose up`. | "One command runs it; the replay needs no key. Rehearsed live: five of five shared runs clean, four of four baseline clashes." |
+| 12 | 1:46-1:55 | Caption with the repo URL and `docker compose up`. | "One command runs it; the replay needs no key. Rehearsed live: fifteen of fifteen shared runs clean, nine of nine baseline clashes." |
 
 Olivia's rebooking is D2 and Sam's refused write is D3 in the recordings; in a live run, beat 05 shows the actual id. For a pickup shot of shot 8, open `http://127.0.0.1:8100/#why=D2`.
 
