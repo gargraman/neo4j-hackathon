@@ -1,0 +1,1 @@
+yes, trim the project memory
