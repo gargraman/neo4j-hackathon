@@ -1,0 +1,1 @@
+update demo-shot-list.md with the new names too
