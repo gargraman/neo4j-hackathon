@@ -44,8 +44,8 @@ One delay sets off the whole chain:
 1. An operator delays F12, the 8:00 am to Denver, by 90 minutes. That's the only thing a human does.
 2. The aircraft agent follows the plane's rotation with a variable-length path query. It delays the next two legs too: F34 (the 11:15 am to San Francisco) and F56.
 3. The crew agent does the duty math. Crew C7 would end up 60 minutes over its limit, so it cancels F56 (the 2:30 pm to Seattle).
-4. This is the moment I built the project for. The passenger agent read the flights *before* that cancellation, so it tries to rebook Sam onto F56. **Relate rejects the write.** The agent read at version 3, and F56 is now at version 5. Nothing gets written. The agent re-reads, sees no flight that still works for Sam, and asks the operator for help.
-5. Then it rebooks Olivia onto F34. She was headed to Oakland, and a `point.distance` query finds San Francisco just 17 km away.
+4. The passenger agent read the flights *before* that cancellation. It rebooks Olivia onto F34. She was headed to Oakland, and a `point.distance` query finds San Francisco just 17 km away.
+5. This is the moment I built the project for. In the same turn, it tries to rebook Sam onto F56. **Relate rejects the write.** The agent read at version 3, and F56 is now at version 5. Nothing gets written. The agent re-reads, sees no flight that still works for Sam, and asks the operator for help.
 
 My favourite part: click **Why?** on Olivia's rebooking. One graph traversal walks from the decision to the facts behind it, and on to the agents who reported them. The passenger agent never spoke to either of those agents, yet the evidence is right there in the graph.
 
@@ -60,9 +60,9 @@ The live console shows it all: a swimlane per agent, the five story beats, a fli
 - **A small FastAPI context service** owns the store and exposes five strict tools: three reads (`changes_since`, `get_context`, `run_query`) and two writes (`post_fact`, `record_decision`). Agents can only run named queries, so they never write Cypher. The service also streams every event over SSE, serves the console and exposes `/metrics`.
 - **Relate does the real reasoning inside the queries.** Variable-length paths drive the delay cascade, temporal arithmetic handles the crew duty limit, `point.distance` on a point index finds nearby airports, and a provenance traversal answers Why?. It was a lot of fun watching the queries do work I'd normally write in application code.
 - **The agents** use the OpenAI Responses API with strict function tools. I rehearsed them with `gpt-5-mini`. Each one polls `changes_since`, decides whether a change concerns it, and runs one model turn.
-- **The console** is a single static HTML page with no build step and no CDN. It works offline.
+- **The console** is one static page (HTML plus a few ES modules) with no build step and no CDN, so it works offline. A guided replay of two recorded live runs needs no API key, so anyone can watch the story.
 - **Docker Compose** brings up Relate, the service and all three agents with one command. The Relate image pins v1.2.0 and checks the binary's SHA-256. Every start serves a fresh copy of the seeded store, so every demo begins from exactly the same point.
-- **Observability is optional.** An `obs` profile adds Prometheus, Grafana and Langfuse, with a trace for every agent turn and a span for every tool call.
+- **Observability is optional** (`docker compose --profile obs`). Prometheus and Grafana chart blocked writes and conflicting actions per mode. Langfuse traces every model turn, including the tool call the database refused.
 
 ### Challenges we ran into
 
