@@ -1,0 +1,1 @@
+yes, apply A,B  and fix the scorer
