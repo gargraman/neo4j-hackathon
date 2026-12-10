@@ -1,0 +1,249 @@
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+
+Summary:
+1. **Primary Request and Intent**
+
+   The user opened `ops-room-design-document.md` and asked: "lets design as per given doc". From the plan-mode questions:
+   - Intent: build it.
+   - Scope: through the drift scene. That covers the seed, a context service with 5 tools and the stale-write guard, 3 OpenAI agents, baseline mode, and rehearsal. UI, Compose, Grafana, Langfuse, MCP and real data are parked.
+   - Run Relate natively first.
+
+   The user rejected plan rev 1: "review the plan again, from implementation point view. check for any gaps or disconnected flow." They chose baseline = "Guard off only", a clean A/B that deviates from doc A7/§8.5.
+
+   After that the user provided `.env` (OpenAI key, `LLM_MODEL=gpt-5-mini`, `RELATE_PW=change-4-me`, `LLM_TEMPERATURE=1`, `DEMO_STAGGER_SECONDS=10`), restarted the stack several times, and asked for:
+   - the K5 `based_on` prompt fix ("fix the K5 prompt issue now");
+   - "let it finish, then restart and verify";
+   - "yes, apply both fixes and run another 10" (`alternatives` returns `passenger_id`, and the round cap goes from 8 to 12).
+
+   Earlier they chose "You drive it", so I run the stack and rehearsals myself.
+
+   **User's global constraints (CLAUDE.md), still in force:**
+   - Ruthless discussion, no sugar-coating; give options with the recommended one first.
+   - Tag requirements Must vs Good-to-have, MVP first.
+   - Report plainly what was and was not verified.
+   - "Never paste secrets, tokens, or git remote URLs (remotes here embed PATs) into output, commits, files, or any external destination."
+   - Never push to prod or default branches, and never deploy, without explicit in-session confirmation.
+   - Never commit to the default branch; commit or open a PR only when explicitly asked.
+   - Reusable scripts go in `~/.claude/scripts/<category>/`.
+
+   The project is not a git repo. Ask before `git init`, choosing a repo name, or picking a license.
+
+2. **Key Technical Concepts**
+   - **Relate 1.2.0:** embedded Neo4j graph DB.
+     - Python API: `relate.connect(path)` and `.execute(stmt, params)`; every parameter must be supplied.
+     - `relate serve -d DIR --http P --bolt P --auth relate:PW`.
+     - The HTTP Query API v2 at `/db/neo4j/query/v2` returns `data.fields`/`values` and `timings.elapsed_ms`; datetimes come back as ISO strings.
+     - One writer per store.
+   - **Blackboard pattern:**
+     - A store-wide `Counter.seq`, plus `ctx_seq` on each flight.
+     - `base_seq` stale-write guard; the service clamps it to the agent's last real read, using `last_read` and `read_floor`.
+     - `epoch` increments on reset; agents send it as the `X-Epoch` header.
+     - All reads and writes are serialised by one `asyncio.Lock`.
+   - **Pre-validation before writes:** the service checks before any write statement. This is because the doc's statements increment the counter before their MATCHes, so a bad id would partially write.
+   - **FastAPI context service:**
+     - SSE at `/events`, prometheus at `/metrics`, per-epoch stats at `/admin/stats`, plus `/admin/reset`, `/admin/mode` and `/flights`.
+   - **OpenAI Responses API:**
+     - strict function tools; manual accumulation of input items (output items, including reasoning items, are echoed back); `store=False`;
+     - up to 12 rounds per turn;
+     - gpt-5-mini takes about 5–6 s per call.
+   - **Demo staging knobs:**
+     - `DEMO_STAGGER_SECONDS=10`: passenger only, before the first rebook of a turn.
+     - `CREW_DECIDE_DELAY_SECONDS=0`.
+     - `SETTLE_SECONDS=3`: waits only for changes the role cares about.
+
+3. **Files and Code Sections** (project root: `/Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/`)
+
+   - **`pyproject.toml`:** relate-db==1.2.0, fastapi, uvicorn, httpx, openai, prometheus-client; dev group pytest + pytest-asyncio with session loop scope; `package=false`.
+   - **`.gitignore`:** `.venv/`, `__pycache__/`, `.env`, `bin/`, `data/work/`, `.pytest_cache/`.
+   - **`.env.example`:** RELATE_PW, RELATE_URL, CONTEXT_URL, LLM_API_KEY, LLM_MODEL (blank, with a comment), LLM_TEMPERATURE, POLL_SECONDS, DEMO_STAGGER_SECONDS=10, CREW_DECIDE_DELAY_SECONDS=0.
+   - **`bin/relate`:** darwin-arm64 binary, gitignored.
+
+   - **`seed/seed.py`**
+     - Wipes and rebuilds `data/opsroom` in embedded mode.
+     - Schema: 8 uniqueness constraints, plus the `fact_seq` index and the `airport_loc` point index.
+     - Data: 5 airports with approximate coordinates (SFO–OAK is 17 km), 6 flights, NEXT_LEG derived, BOOKED_ON plus ORIGINALLY_BOOKED_ON, 4 Agent nodes, `Counter{ctx,0}`.
+     - Asserts 23 nodes and 31 relationships.
+     - Crew limit changed from the doc's 660 to 700:
+       ```python
+       # Limit 700 (doc said 660): the doc's own seed put C7 over 660 on the undelayed schedule
+       # (05:30 -> 16:40 = 670 min)... With 700 the schedule is legal and the 90-min delay pushes F56 to 760 min, over by 60.
+       CREWS = [("C7", "05:30", 700, ["F12", "F34", "F56"])]
+       ```
+
+   - **`context_service/queries.py`**
+     - All Cypher. Reads: COUNTER, CHANGES_SINCE (returns `minutes` and `passenger`), FLIGHT_STATE, FLIGHT_KNOWN, LIST_FLIGHTS.
+     - `CASCADE` now joins `<-[:OPERATES]-(ac:Aircraft)` and returns `aircraft`, `inbound_delay_min` and `current_delay_min`.
+     - `CREWS_OVER_LIMIT` (adds `over_by_min`), CREW_DEADLINE.
+     - `MISSED_CONNECTIONS` (returns `passenger_id` and `leg`; also flags a next leg that is cancelled).
+     - `ALTERNATIVES`, latest RETURN:
+       ```
+       RETURN p.id AS passenger_id, p.name AS passenger, alt.id AS flight, near.code AS arrives,
+              hub.code AS from_hub, b2.leg AS leg,
+              toInteger(round(point.distance(near.loc, dest.loc)/1000)) AS km_from_booked,
+              alt.est_dep AS departs, alt.seats_free AS seats_free
+       ```
+     - WHY, DECISION_LAG.
+     - `NAMED_QUERIES`: name → (cypher, required tool args, builder). `MCT_MIN=30`, `NEARBY_KM=50`.
+     - Validation helpers: FACTS_EXIST, PASSENGER_LEG, FACT_DUPE, MAX_IDS, NODE_COUNT, and `REBOOK_VALID`:
+       ```
+       MATCH (p:Passenger {id:$pid})-[:BOOKED_ON {leg:$prev}]->(f1:Flight)-[:TO]->(hub:Airport)
+       MATCH (alt:Flight {id:$flight})-[:FROM]->(o:Airport)
+       RETURN o.code = hub.code AS same_hub, hub.code AS hub, o.code AS origin,
+              alt.est_dep >= f1.est_arr + duration({minutes:$mct}) AS makes_it
+       ```
+     - Writes:
+       - `POST_FACT_DELAY` (sets `minutes`, shifts estimated times, status `delayed` unless already cancelled) and `POST_FACT_PLAIN` (stores `passenger`).
+       - `CANCEL_FLIGHT` and `HOLD_FLIGHT` with the guard `WHERE $enforce = false OR f.ctx_seq <= $base_seq`.
+       - `REBOOK_PASSENGER` with the guard `f.seats_free > 0 AND ($enforce = false OR (f.ctx_seq <= $base_seq AND f.status <> 'cancelled'))`. It frees a seat on the old flight and stores `passenger` on the Decision.
+       - `DECISION_STATEMENTS` maps decision kinds to these statements.
+       - `RESET`: a list of 5 statements.
+
+   - **`context_service/relate_client.py`:** `RelateClient(base_url, user, password, database="neo4j", transport=None)` with `async run(statement, params) -> (rows: list[dict], elapsed_ms)`. Raises `RelateError(code, message)`.
+
+   - **`context_service/tools_schema.py`**
+     - Constants: `AGENT_IDS`, `FACT_KINDS`, `DECISION_KINDS`, `QUERY_NAMES`.
+     - `TOOLS`: 5 strict tool definitions, every property required and `additionalProperties: false`:
+       - `run_query`: flattened as `{name enum, flight_id|null, passenger_id|null, crew_id|null, decision_id|null}`.
+       - `post_fact`: `{kind, flight_id, text, delay_minutes|null, passenger_id|null}`. Its description says it is idempotent and that notes without a passenger are always new.
+       - `record_decision`: `{kind, flight_id, action, based_on, base_seq, passenger_id|null, leg|null}`.
+
+   - **`context_service/app.py`**
+     - `create_app(relate_url=None, relate_pw=None, relate_transport=None)`; module ends with `app = create_app()`.
+     - `State`: lock, mode, epoch, k_next, d_next, `last_read`, `read_floor`, subscribers, history, stats (accepted / rejected_stale / rejected_other / conflicts / duplicates).
+     - `ToolError(status, code, hint, retryable, **extra)` returns a JSON body `{"error": {...}}`.
+     - Key helpers:
+       ```python
+       def note_read(agent, seq): st.last_read[agent]=max(...,seq); st.read_floor[agent]=st.last_read[agent]
+       def check_epoch(x_epoch):  # 409 epoch_changed if X-Epoch header present and != st.epoch
+       def note_own_write(agent, seq):
+           if st.last_read.get(agent, 0) == seq - 1: st.last_read[agent] = seq
+       ```
+     - **Reads** take the lock, read the counter, run the query, call `note_read`, and return an envelope with `latest_seq`/`read_at_seq`, `epoch` and `mode`.
+     - **`post_fact`:** `check_epoch`, flight exists, duplicate check (`if kind != "note" or pid`), allocate `K{n}`, run the statement, `note_own_write`, emit an event.
+     - **`record_decision`:**
+       - `check_epoch`, then allocate `D{n}` (rejected attempts burn the id).
+       - Validate the flight, that all facts exist (`no_evidence` 422), the passenger leg (`not_found` 404), and for leg>1 the hub (`not_an_alternative` 422).
+       - Clamp the base:
+         ```python
+         last = st.last_read.get(agent, 0)
+         base = last if sent_base >= st.read_floor.get(agent, 0) else min(sent_base, last)
+         ```
+       - In shared mode: `ctx_seq > base` → 409 `stale_write` with `base_seq` and `ctx_seq`; a rebook onto a cancelled or full flight → 409 `flight_unavailable`.
+       - Conflict = a rebook or hold onto a cancelled or full flight, counted only if accepted.
+       - Run the statement (`enforce = mode == "shared"`); zero rows → `stale_write`. Rejections emit events.
+     - **Endpoints:** `/events?replay=`, `/metrics`, `/flights`, `/admin/stats` (adds seq and nodes), `/admin/reset` (epoch++, counters reset, clears `last_read` and `read_floor`), `/admin/mode`, `/healthz`.
+
+   - **`agents/llm.py`**
+     - `ToolExecutor(context_url, role)`:
+       - `new_turn(epoch=None)`.
+       - `call()` applies the stagger before the first `rebook_passenger` of a turn and the crew delay before `cancel_flight`, and sends the `X-Epoch` header.
+       - It stops the turn on `epoch_changed` or a mismatched response epoch.
+       - After 2 stale writes it posts an operator note (with `X-Epoch`) and stops.
+     - `ModelClient(client=None, model=None)` with `run_model_with_tools(system_prompt, user_message, executor, epoch=None)`. `MAX_ROUNDS = 12` (was 8).
+
+   - **`agents/roles.py`**
+     - `PROMPT` template with 8 rules.
+     - `JOBS`: aircraft (use `inbound_delay_min`, the aircraft column, post all facts in one round); crew (`crews_over_limit` → `crew_timeout` fact → `cancel_flight`).
+     - Passenger extra, latest wording:
+       ```
+       "Work in this order. Plan first, then act.\n"
+       "Step 1: run missed_connections.\n"
+       "Step 2: in ONE round, run alternatives for EVERY passenger in those rows (parallel calls). Do not write anything before this step is done.\n"
+       "Step 3: for each passenger, post a missed_connection fact on the missed flight with passenger_id, and rebook onto their earliest alternative with record_decision kind=rebook_passenger, flight_id = the new flight, passenger_id and leg from the rows, base_seq = the read_at_seq of your step-2 alternatives call. based_on = ONLY the delay facts (kind=delay, from the changes you were given) about the passenger's inbound flight and the flights that caused the miss, e.g. the operator's delay on the first flight and the aircraft agent's delay on the next leg. Never cite your own missed_connection facts as evidence. Do not re-run queries before these writes.\n"
+       "Step 4: if a rebook fails, follow the error hint (re-read, then decide again). If no alternative exists, post a note fact on the missed flight with passenger_id asking the operator to help."
+       ```
+     - `cares_about`: ignore own writes. Aircraft and crew react to delay facts. Passenger reacts to delay facts from `aircraft`, or `cancel_flight` decisions.
+     - `render(changes, latest_seq)`.
+
+   - **`agents/loop.py`**
+     - Polls `changes_since`; on an epoch change, resets `last_seq` to 0.
+     - Settle loop: keeps waiting only while new changes this role cares about arrive (`more`).
+     - Calls `model.run_model_with_tools(prompt, render(...), executor, epoch)`.
+
+   - **`scripts/dev_up.sh`**
+     - Sources `.env`. Refuses to start if 127.0.0.1 ports are taken (`lsof -iTCP@127.0.0.1:$port`).
+     - Seeds if needed, copies `data/opsroom` to `data/work/opsroom`, starts relate and uvicorn (`--timeout-graceful-shutdown 2`) and the 3 agents, with prefixed logs and a trap.
+     - `--no-agents` option.
+   - **`scripts/watch_events.py`:** coloured SSE tail with `--replay`.
+   - **`scripts/rehearse.py`**
+     - Options: `--mode`, `--runs`, `--quiet 40`, `--cap 150`. Single-instance lock via `fcntl.flock` on `/tmp/opsroom-rehearse.lock`.
+     - Per run: set mode, reset, start the SSE listener thread, post K1 for F12, wait for quiet, read stats and `/flights`.
+     - Prints per-run JSON and a summary.
+
+   - **Tests** (18 passing):
+     - `tests/conftest.py`: a session `relate serve` on a temp copy, `create_app` with lifespan, and an httpx `ASGITransport`. The `ctx` fixture resets and sets shared mode.
+     - `tests/test_replay.py`:
+       - shared replay (seq 6, 29 nodes, Sam 409 with base 3 / ctx 5, D3 for Priya, `why` = K1 operator + K2 aircraft; crew `base_seq=3` is accepted thanks to the own-write rule);
+       - baseline replay (1 conflict);
+       - negative tests: no_evidence, bad leg, inflated base, idempotent post, old epoch after reset, delay params, unknown query;
+       - undelayed schedule is legal; another agent's write is still stale after an own write;
+       - rebook must leave from the hub; write from the previous epoch is rejected.
+     - `tests/test_agents_static.py`: schema strictness, query enum matches the service, `cares_about`, prompts render.
+     - `tests/test_llm_loop.py`: mocked OpenAI transport; the `FakeExecutor` has `new_turn(self, epoch=None)`.
+
+   - **Memory:** `~/.claude/projects/.../memory/opsroom-build-decisions.md`, plus an entry in `MEMORY.md`.
+
+4. **Errors and fixes**
+   - **GitHub API and raw access blocked by the sandbox:** re-ran with the sandbox disabled. The release assets were found by probing download URLs.
+   - **Clamp rejected the crew's own write (K4 then D1):** added `note_own_write`. Later this became the `read_floor` rule, which is also needed when the model sends an older base after its own write.
+   - **My duplicate stack launch on top of the user's running stack:** killed my processes and owned the mistake. Added the port guard to `dev_up`, limited to loopback because OrbStack holds `*:8000`.
+   - **Two concurrent rehearsals run by the user:** added the flock guard, the epoch-abort in the executor, and a longer quiet window.
+   - **Seed bug:** C7 was over 660 undelayed. Limit changed to 700.
+   - **Settle waited for global quiet:** now relevant-only.
+   - **Passenger processed passengers one at a time:** the plan-first prompt fixed it (3/3).
+   - **Model mixed up passengers:** an accepted wrong-hub rebook led to `REBOOK_VALID`. Rows also lacked a passenger id, so `alternatives` now returns `passenger_id`.
+   - **Old-epoch write landed after reset:** fact ids are reused after a reset, so id checks can't catch it. Fixed with the `X-Epoch` header.
+   - **Uvicorn hung on shutdown (SSE):** used kill -9, then added `--timeout-graceful-shutdown 2`.
+   - **Signals blocked in the sandbox:** used `dangerouslyDisableSandbox`.
+
+5. **Problem Solving: rehearsal results**
+   - **First pass, before the `passenger_id` and round-cap fixes** (saved as `/tmp/rehearse-shared-run1.log` and `/tmp/rehearse-baseline-run1.log`):
+     - Shared: 8/10 clean, 0 conflicts in all runs. Runs 6 and 8 were caught as `not_an_alternative` (Priya onto F56). Run 7 never rebooked Priya. The 8-round cap was hit 9 times.
+     - Baseline: 7/10 with a conflict. Runs 6, 8 and 10 had none, from the same mix-up.
+   - **Second shared ×10 with all fixes:** started at about 17:17 (background task `bwg67m1y8`, logging to `/tmp/rehearse-shared.log`; stack task `byt0h02h1`, logging to `/tmp/opsroom-stack.log`).
+     - At 17:19 the log showed a broken run 1: `{"secs": 0, "seq": 1, "stale": 0, "other_rej": 0, "conflicts": 0, "f56": "scheduled", "rejected": [], "decisions": []}`. Nothing happened after K1 within the quiet window.
+     - Not yet diagnosed. Possible causes: the agents failing on the new code or the model, the SSE listener missing events, or the agents not reacting.
+     - Next: inspect `/tmp/opsroom-stack.log` for agent errors.
+
+6. **All user messages**
+   - "@ops-room-design-document.md lets  design as per given doc"
+   - Plan-mode answers: "Build it (Recommended)", "Through drift scene (Recommended)", "Native first (Recommended)"
+   - Plan rejection: "review the plan again, from implementation point view. check for any gaps or disconnected flow."
+   - Baseline answer: "Guard off only (Recommended)"
+   - (Plan approved via ExitPlanMode)
+   - "done" (after creating `.env`)
+   - "done" (after restarting the stack)
+   - "done" (after restarting again)
+   - Answer: "You drive it (Recommended)"
+   - "how's the rehearsal going?"
+   - "fix the K5 prompt issue now"
+   - "let it finish, then restart and verify"
+   - "how's the rehearsal going?"
+   - "yes, apply both fixes and run another 10"
+   - "how's the rehearsal going?" (asked several times)
+
+7. **Pending Tasks**
+   - Monitor the running shared ×10 rehearsal. Diagnose the broken run 1 (secs 0, nothing after K1); fix, and restart if needed.
+   - After the run, verify `why` on Priya's rebook decision returns K1 (operator) and K2 (aircraft). The user asked: "let it finish, then restart and verify".
+   - Report the final shared count against the 10/10 target, and compare with the first pass (shared 8/10, baseline 7/10).
+   - Not yet done or asked: update the doc's figures (660 → 700, "over by 100" → 60, 18 km → 17 km); README; Docker/Compose (V2); git init (ask first).
+
+8. **Current Work**
+
+   I restarted the stack with all three fixes (the K5 `based_on` prompt rule, `alternatives` returning `passenger_id`, `MAX_ROUNDS = 12`) and started `uv run python scripts/rehearse.py --mode shared --runs 10 > /tmp/rehearse-shared.log` in the background. The user asked "how's the rehearsal going?". At 17:19 the log showed only run 1, and it was broken: `{"secs": 0, "seq": 1, ... "f56": "scheduled", "decisions": []}`. The agents did nothing after the operator's K1. I had not yet responded or diagnosed it.
+
+9. **Optional Next Step**
+
+   Tell the user that run 1 of the new shared pass is broken (secs 0, seq 1, no agent activity), then check `/tmp/opsroom-stack.log` for agent errors or tracebacks after 17:17. Suspects:
+   - an OpenAI error;
+   - an exception in the new code paths;
+   - the agents not seeing changes;
+   - the rehearse SSE listener not starting in time.
+
+   Fix it, then restart the stack and rehearsal if needed. Once a run completes, run `why` on Priya's rebook decision to confirm it returns K1 (operator) and K2 (aircraft), per the user's request: "yes, apply both fixes and run another 10" and the earlier "let it finish, then restart and verify".
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: /Users/raman.garg/.claude/projects/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/e69e11d4-ae05-4422-989c-4321530b427a.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
