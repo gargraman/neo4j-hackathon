@@ -1,0 +1,7 @@
+<task-notification>
+<task-id>bfrk3f4lo</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/e69e11d4-ae05-4422-989c-4321530b427a/tasks/bfrk3f4lo.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for final shared pass to progress" completed (exit code 0)</summary>
+</task-notification>
