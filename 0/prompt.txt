@@ -1,0 +1,1 @@
+run the docker compose stack on the new port
