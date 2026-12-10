@@ -1,0 +1,2 @@
+we need to make ui easier for people to understand. also we are not able to demonstrate from ui how relatedb is improving our communication and how its being used. 
+we need to use langfuse and prometheus grafana as well
