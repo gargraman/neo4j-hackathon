@@ -1,0 +1,52 @@
+<task-notification>
+<task-id>a3ccbb01a65201cae</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/c91274dd-2969-4698-9ef9-1ddac4334d7a/tasks/a3ccbb01a65201cae.output</output-file>
+<status>completed</status>
+<summary>Agent "Builder check on UI/obs plan" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The plan is sound, but it gets several facts wrong against the code, and a few of them would break things or make the demo claim something the code doesn't do.
+
+**1. Factual errors**
+
+- **The guarded writes return only the new version number.** All three statements end in `RETURN DISTINCT seq`. Even post-write you'd still need the `flight_state()` re-read for `flight_after`. A single `flight_after` also can't rebuild the board: a rebook frees a seat on the passenger's old flight, and every fact also changes its flight's version (delay facts also move times and status). Replay needs the rows for every flight that changed, facts included.
+- **The database guard almost never fires.** `app.py:320` rejects stale writes in Python, under the lock, before the guarded write runs. The proposed card line `WHERE f.ctx_seq (5) &lt;= $base_seq (3)` would show a check that didn't actually run.
+- **The UI does call tools,** as operator: Run calls `post_fact` and the Why? panel calls `run_query why`. `rehearse.py` also calls `why`. So filtering by `by=="operator"` is required, not optional.
+- **Skipping empty `changes_since` results doesn't stop the noise.** All three agents poll and pick up every new write, so each write produces about three read events. On top of that come the settle polls and the `since_seq=0` read every turn. These are harness reads, not the model's.
+- **The planned read event has no `type` field.** `rehearse.py` (`e["type"]`) and `watch_events.py` would crash on it. The UI would draw it as a full card row with "undefined" as its version.
+- **The UI has one render path, `addEvent`, but it isn't pure.** It calls `refreshSoon()`, which fetches the live `/admin/stats` and `/flights`. Cards also animate based on wall-clock `ts`. Replay must get past both.
+- **`.dockerignore` excludes `examples/`** and the image only copies `context_service`, `agents` and `ui`. As written, `/replay/{mode}` would serve nothing in Docker.
+- **Replay can't run under Compose without a key.** `LLM_API_KEY:?` fails interpolation for every `compose` command, so "no LLM key" works only with `dev_up.sh --no-agents`.
+- **Agents never learn the mode,** and `ModelClient` doesn't know its role. Tracing and metrics need both passed in, which changes the `run_model_with_tools` signature.
+
+**2. Questions**
+
+- (a) Answerable from the code:
+  - The stale-rejection event already carries `base_seq` and `ctx_seq`.
+  - The UI already finds who caused the change via `seq === ctx_seq`.
+  - Read and query counts aren't in `/admin/stats`. Add them to `st.stats`.
+- (b) A builder can decide:
+  - Mark the loop's polls with a header (e.g. `X-Read-Source: poll`) and emit read events only for calls the model makes.
+  - Event type `"Read"`.
+  - Store replay files under `ui/` or change the Dockerfile.
+  - Have `--record` dump the events rehearse already collects, plus `/flights` captured right after reset.
+  - Label the end-of-turn check's `missed_connections` read as harness.
+- (c) Only the product owner can answer: should the database guard be the one that rejects, i.e. drop the Python stale pre-check? That conflicts with "don't change the guard". The alternative is a card that says honestly "service pre-check, also enforced in Cypher".
+
+**3. Technical risks**
+
+- **Langfuse v3 self-host** needs `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `SALT`, a 64-hex `ENCRYPTION_KEY`, ClickHouse and migration URLs, `CLICKHOUSE_CLUSTER_ENABLED=false`, Redis auth, and S3 event-upload settings for MinIO, on both web and worker.
+- **Port clash:** Langfuse's sample compose maps MinIO to 9090, which collides with Prometheus.
+- **Langfuse Python SDK v3** is built on OpenTelemetry (`get_client`, `start_as_current_span`, `start_as_current_generation`, `usage_details`) and needs a recent server. Pin both together.
+- **Trace noise:** if `.env` sets the Langfuse keys but the `obs` profile isn't up, the exporter logs errors. The test fakes have no `usage`, so read tokens with `getattr`.
+- **`prometheus_client`:** multi-process mode isn't needed (one process per agent, one uvicorn worker). But Compose Prometheus can't reach the native `dev_up` agents on 9101–9103 without `host.docker.internal` targets.
+- **Replay fidelity:** `S.seen` and `S.events` must be cleared when stepping Back, and the live reconnect handler (`clearRun`) must stay off during replay. The read chips also lengthen the quiet-detection window in rehearse and the UI.
+
+### Critical Files for Implementation
+- /Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/context_service/app.py
+- /Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/ui/index.html
+- /Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/agents/llm.py
+- /Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/scripts/rehearse.py
+- /Users/raman.garg/personal/projects/graphdb/neo4j-hackathon/.dockerignore</result>
+<usage><subagent_tokens>71700</subagent_tokens><tool_uses>10</tool_uses><duration_ms>105192</duration_ms></usage>
+</task-notification>
