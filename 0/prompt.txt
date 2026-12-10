@@ -1,0 +1,1 @@
+add the AI-use section to the README
