@@ -1,0 +1,21 @@
+update @docs/devpost.md Accomplishments should can be improved with things related to what we achieved or wanted to prove with relatedb and concept of shared context.
+
+---
+
+merge the worktree with main
+
+---
+
+remove the worktree and branch
+
+---
+
+lets reduce and compact the content devpost md file.
+
+---
+
+merge the worktree with main
+
+---
+
+remove the worktree and branch
