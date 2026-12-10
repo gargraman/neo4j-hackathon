@@ -1,0 +1,13 @@
+/init
+
+---
+
+update the @docs/devpost.md, make it into some more humanize style. assuming its written by ai developer who are excited to use relateddb
+
+---
+
+[Image #1] answer the questions related to image as per project we did
+
+---
+
+merge all the worktrees into main
