@@ -1,0 +1,1 @@
+create and update architecture docs. assume you are senior architect who has designed and crafted various features and flows in this app. create diagrams in appropriate folder, giving required details with labels and flow. this should help dev team to understand importance of each component, constraints and user flow. keep it relevant and concise.
