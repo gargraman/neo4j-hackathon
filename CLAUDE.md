@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Ops Room is a hackathon project (Relate by Neo4j). Three LLM agents (aircraft, crew, passenger) handle an airline delay without ever messaging each other. They coordinate only through one shared, versioned graph in Relate. `README.md` covers setup and the demo story. `ops-room-design-document.md` is the full design. Its revision notes record where the build differs from it, so trust the code and README over the original doc text.
+Ops Room is a hackathon project (Relate by Neo4j). Three LLM agents (aircraft, crew, passenger) handle an airline delay without ever messaging each other. They coordinate only through one shared, versioned graph in Relate. `README.md` covers setup and the demo story. `docs/architecture/` is the developer map. The original design document and the Devpost working files live only on the `archive/full` branch; trust the code and README over them.
 
 ## Commands
 

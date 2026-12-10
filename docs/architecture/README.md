@@ -4,7 +4,7 @@
 
 Think of a shared whiteboard in a control room, with one rule. Before you write on a flight's corner, you say which version of the board you last read. If someone changed that corner since then, the marker won't write. Relate is the board, and the rule is a `WHERE` clause.
 
-This folder is the dev team's map. The full design rationale is in [`ops-room-design-document.md`](../../ops-room-design-document.md). Where the two disagree, trust the code and these pages.
+This folder is the dev team's map. If a page and the code ever disagree, trust the code.
 
 | Page | Read it when you touch |
 | --- | --- |
@@ -14,7 +14,7 @@ This folder is the dev team's map. The full design rationale is in [`ops-room-de
 | [04 Incident and user flows](04-flows.md) | the demo story, the console, replay, rehearsal |
 | [05 Deployment and operations](05-deployment.md) | Compose, ports, data lifecycle, metrics, traces |
 
-Every mermaid diagram on these pages is also exported as a JPEG in [`img/`](img/), named `<page>--<section>.jpg`, for slides and the Devpost gallery. The mermaid source is the master copy. After editing a diagram, regenerate the JPEGs with any mermaid renderer.
+The diagrams are mermaid, so GitHub draws them right on the page. Edit the source in place; there's nothing to export.
 
 ## Three agents, one shared graph
 

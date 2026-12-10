@@ -17,3 +17,12 @@ graphify-out/
 
 # Demo video working files (voiceover, captions, subtitles, recordings): kept local, not committed
 docs/video/
+
+# Local tool config (Claude Code hooks, Entire checkpoints): kept on disk, not shipped
+.claude/settings.json
+.entire/
+
+# Devpost submission working files (paste text, shot list, gallery stills): kept local, full copies on archive/full
+docs/devpost.md
+docs/demo-shot-list.md
+docs/img/devpost/

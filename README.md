@@ -296,9 +296,8 @@ docker-compose.yml, docker/  relate image (pinned, checksum-verified), one Pytho
                            and docker/obs/ (Prometheus config, Grafana provisioning and dashboard) for the obs profile
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
 docs/                      architecture/ (component map, data model, guarded writes, agents, flows, deployment),
-                           demo-shot-list.md, devpost.md, img/ (README still and Devpost gallery)
+                           img/console.png (the still above)
 tests/                     replay + negative paths against a real relate serve; mocked-model loop; tests/ui/ for the console (node --test)
-ops-room-design-document.md  the full design, with revision notes for where the build differs
 ```
 
 ## Relate capabilities, third-party tools and AI use
