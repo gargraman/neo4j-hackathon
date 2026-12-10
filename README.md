@@ -27,7 +27,7 @@ In **baseline** mode the same agents run on the same feed with the same timing, 
 - **What the graph models:** both the world and the agents' shared memory, in one graph.
   - **World:** `Airport` (with a point location), `Flight`, `Aircraft`, `Crew`, `Passenger`, linked by `FROM`/`TO`, `OPERATES`, `NEXT_LEG` (rotations are derived, not typed in), `ASSIGNED_TO`, `BOOKED_ON` and `ORIGINALLY_BOOKED_ON`.
   - **Shared context:** `Agent`, plus `Fact` and `Decision` nodes. They are linked as `(Agent)-[:POSTED]->(Fact)-[:ABOUT]->(Flight)` and `(Agent)-[:MADE]->(Decision)-[:BASED_ON]->(Fact)`. That is why "Why?" is a single graph traversal.
-  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write states the `base_seq` it read at. The write's Cypher only matches if `f.ctx_seq <= $base_seq`, so the database itself enforces the rejection, not application code. Relate's guarded write matches no rows, and the service only labels why: `stale_write` (with `enforced_by: "relate"`) or, for a rebook onto a cancelled or full flight, `flight_unavailable`. When a decision comes back with no rows, `stale_write` is classified first: `flight_unavailable` is only reported when the read was current. The service does no version check of its own before the write.
+  - **Versioning:** a store-wide `Counter.seq`, plus a `ctx_seq` on every flight. Every write says which `base_seq` it read at, and its Cypher only matches if `f.ctx_seq <= $base_seq`. So the database does the refusing, not application code. When a guarded write matches no rows, the service just explains why. If the agent's read was out of date, it's `stale_write` (tagged `enforced_by: "relate"`). If the read was current but the flight is cancelled or full, it's `flight_unavailable`. Out of date always wins, because that's the root cause. The service runs no version check of its own before the write.
 - **What Relate does in the logic:** variable-length rotation paths (`cascade`), duty arithmetic on temporals (`crews_over_limit`), "nearby airport" search with `point.distance` on a point index (`alternatives`), and provenance traversal (`why`).
 
 ```
@@ -73,8 +73,7 @@ open http://127.0.0.1:8100/       # the console: "Watch it" (replay) or "Run it 
 docker compose down               # stop
 ```
 
-- **No key, no `.env`:** `docker compose up --build` still works. The three agents start, find no key and idle, so the console serves and **Watch it** plays the recorded runs. **Run it live** stays disabled (the empty-state one is hidden) until agents are connected.
-
+- **No key, no `.env`:** `docker compose up --build` still works. The three agents start, find no key and sit idle. The console still loads, and **Watch it** plays the recorded runs. **Run it live** stays greyed out until agents connect.
 - Each `up` serves a fresh copy of the seeded store, so every demo starts at the same point.
 - All ports are published on `127.0.0.1` only. If 8100 is taken, run `CONTEXT_PORT=8800 docker compose up`. `RELATE_HTTP` and `RELATE_BOLT` work the same way.
 - The Relate image downloads the pinned v1.2.0 Linux binary and checks its SHA-256 against the release's published digest.
@@ -211,6 +210,17 @@ bin/relate -d examples/after-incident.rl --read-only --mode table \
   "MATCH (a:Agent)-[:POSTED|MADE]->(n) RETURN n.seq, n.id, a.id AS by, n.kind, coalesce(n.text, n.action) ORDER BY n.seq"
 ```
 
+**Query the live graph.** While the stack is running, Relate's HTTP Query API is on port 7474. The user is `relate` and the password is `RELATE_PW`. That's `demo` if you have no `.env`, or whatever your `.env` sets (`.env.example` ships `change-me`). A fresh start shows the 23 seeded nodes. After a run you'll also see the agents' `Fact` and `Decision` nodes.
+
+```bash
+export RELATE_PW=demo    # or the value from your .env
+curl -s --user "relate:$RELATE_PW" -H 'content-type: application/json' \
+  http://127.0.0.1:7474/db/neo4j/query/v2 \
+  -d '{"statement":"MATCH (n) RETURN labels(n)[0] AS label, count(*) AS nodes ORDER BY label"}'
+```
+
+Any read-only Cypher works the same way, so you can paste in either query above.
+
 Sam's rejected rebooking is **not** in the store. That's the point: a stale write leaves nothing behind. The rejection shows up in the event stream (`/events`) and in the counters (`/admin/stats`, `/metrics`). The `D` number it burned is the only trace.
 
 Regenerate the snapshot (stack running): `uv run python scripts/rehearse.py --mode shared --runs 1 --snapshot examples/after-incident.rl`. It's written only if that run is fully clean.
@@ -228,7 +238,7 @@ The timing is fixed so the scene is the same on every run. **The rejection itsel
 | `DEMO_STAGGER_SECONDS` | 10 | The passenger agent waits this long, once per turn, before its first rebooking. During that gap the crew agent cancels F56. Set it to 0 and the race becomes natural, so the scene may not appear. |
 | `CREW_DECIDE_DELAY_SECONDS` | 0 | An optional delay before the crew agent's cancellation. Not used. |
 | Passenger end-of-turn check | on | When the passenger model stops, the harness runs `missed_connections` once. If passengers are still unhandled, it sends the model one follow-up message naming them. In shared mode the prompt alone was enough, and the check never fired in the final rehearsals. In baseline it fires once per run, because Sam ends up booked on a cancelled flight. |
-| Passenger trigger | — | The passenger agent wakes on the aircraft agent's delay facts and on cancellations, not on the operator's first fact. That keeps the story in order: cascade first, then passengers. |
+| Passenger trigger | always on | The passenger agent wakes on the aircraft agent's delay facts and on cancellations, not on the operator's first fact. That keeps the story in order: cascade first, then passengers. |
 
 Guards the service enforces no matter what the model sends:
 
@@ -255,11 +265,11 @@ A *conflicting action* is a decision whose target flight was already cancelled o
 
 | Variable | Used by | Default |
 | --- | --- | --- |
-| `RELATE_PW` | relate, context service | `demo` |
+| `RELATE_PW` | relate, context service (the Relate user is `relate`) | `demo` with no `.env`; `.env.example` sets `change-me` |
 | `RELATE_URL` | context service (native only; Compose sets it) | `http://127.0.0.1:7474` |
 | `CONTEXT_URL` | agents (native only; Compose sets it) | `http://127.0.0.1:8100` |
 | `CONTEXT_PORT`, `RELATE_HTTP`, `RELATE_BOLT` | published ports | 8100 / 7474 / 7687 |
-| `LLM_API_KEY`, `LLM_MODEL` | agents | — (required to run live; not needed for replay) |
+| `LLM_API_KEY`, `LLM_MODEL` | agents | none (needed to run live, not for replay) |
 | `LLM_TEMPERATURE` | agents | unset (some models reject it) |
 | `LLM_TIMEOUT_SECONDS` | agents | 60 |
 | `POLL_SECONDS` / `SETTLE_SECONDS` | agents | 2 / 3 |
@@ -286,7 +296,7 @@ docker-compose.yml, docker/  relate image (pinned, checksum-verified), one Pytho
                            and docker/obs/ (Prometheus config, Grafana provisioning and dashboard) for the obs profile
 scripts/                   dev_up.sh, watch_events.py, rehearse.py
 docs/                      architecture/ (component map, data model, guarded writes, agents, flows, deployment),
-                           demo-shot-list.md, devpost.md, img/console.png
+                           demo-shot-list.md, devpost.md, img/ (README still and Devpost gallery)
 tests/                     replay + negative paths against a real relate serve; mocked-model loop; tests/ui/ for the console (node --test)
 ops-room-design-document.md  the full design, with revision notes for where the build differs
 ```
