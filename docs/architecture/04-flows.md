@@ -15,6 +15,7 @@ sequenceDiagram
     participant PX as Passenger desk
     participant G as Graph (Relate)
 
+    Note over AC,PX: 3 separate agent processes. No arrow between them: every write lands in the graph.
     OP->>G: K1 delay F12 +90 (seq 1)
     Note over AC,CR: both wake on K1
     CR->>G: crews_over_limit @1: no rows, no action

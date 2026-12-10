@@ -14,6 +14,62 @@ This folder is the dev team's map. The full design rationale is in [`ops-room-de
 | [04 Incident and user flows](04-flows.md) | the demo story, the console, replay, rehearsal |
 | [05 Deployment and operations](05-deployment.md) | Compose, ports, data lifecycle, metrics, traces |
 
+## Three agents, one shared graph
+
+The Aircraft planner, Crew scheduler and Passenger desk are three separate agent processes. Each has its own prompt, its own wake rule and its own model turns. They share no memory and have no channel to each other: no messages, no handoffs, no orchestrator. Relate is the only thing they have in common. It serves as world model, shared memory and write arbiter.
+
+```mermaid
+flowchart TB
+    AC["Aircraft planner<br/>process 1"]
+    CR["Crew scheduler<br/>process 2"]
+    PX["Passenger desk<br/>process 3"]
+
+    subgraph REL["Relate: one shared, versioned graph"]
+        direction LR
+        W[("World<br/>flights, aircraft,<br/>crew, passengers")]
+        C[("Shared context<br/>Facts, Decisions,<br/>ctx_seq")]
+        GU{{"guard in Cypher<br/>ctx_seq ≤ base_seq"}}
+        GU -- "commit<br/>or 0 rows" --> C
+    end
+
+    AC -- "cascade" --> W
+    AC -- "delay facts" --> C
+    CR -- "crews_over_limit" --> W
+    CR -- "crew_timeout" --> C
+    CR == "cancel_flight" ==> GU
+    PX -- "missed_connections,<br/>alternatives" --> W
+    PX -- "missed_connection,<br/>note" --> C
+    PX == "rebook_passenger" ==> GU
+
+    classDef ac fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cr fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef px fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef store fill:#f3f4f6,stroke:#6b7280,color:#111827
+    classDef guard fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class AC ac
+    class CR cr
+    class PX px
+    class W,C store
+    class GU guard
+    linkStyle 1,2 stroke:#2563eb,stroke-width:2px
+    linkStyle 3,4 stroke:#16a34a,stroke-width:2px
+    linkStyle 5 stroke:#16a34a,stroke-width:4px
+    linkStyle 6,7 stroke:#d97706,stroke-width:2px
+    linkStyle 8 stroke:#d97706,stroke-width:4px
+```
+
+**Legend.** Thin arrows are named-query reads and unguarded fact writes. Thick arrows are decisions, and they only commit if the flight's `ctx_seq` hasn't moved past the agent's read. Every arrow passes through the context service's 5 tools ([system view](#system-view)). Agents never write Cypher.
+
+**How an agent learns what the others did.** Each agent polls `changes_since(last_seq)` over the shared context. A change wakes it only if it matches its wake rule. The `read_at_seq` it got back becomes the `base_seq` on its next decision. So the graph acts as a blackboard and also as the optimistic-concurrency token.
+
+| Agent | Wakes on | Asks Relate (graph feature) | Writes |
+| --- | --- | --- | --- |
+| **Aircraft planner** | any delay fact by someone else (incl. the operator's) | `cascade`: variable-length path `NEXT_LEG*1..5` down the tail's day | `delay` facts on downstream legs |
+| **Crew scheduler** | any delay fact by someone else | `crews_over_limit`: duty minutes via `duration.inSeconds(duty_start, est_arr)` against the limit | `crew_timeout` fact, then guarded `cancel_flight` |
+| **Passenger desk** | delay facts by the Aircraft planner, or a `cancel_flight` | `missed_connections`: two-leg hub pattern under a 30 min MCT. `alternatives`: `point.distance` ≤ 50 km on a point index. `get_context` after a rejection. | `missed_connection` facts, guarded `rebook_passenger`, a `note` when nothing works |
+
+The operator's console adds a fourth read, `why`. It walks `Decision-[:BASED_ON]->Fact<-[:POSTED]-Agent`, so every action can be traced back to the facts and the agent behind it. Query detail is in [01](01-data-model.md#named-queries-the-agents-only-window), and wake rules and the turn loop are in [03](03-agent-runtime.md).
+
 ## System view
 
 ```mermaid
@@ -24,7 +80,7 @@ flowchart TB
         DEV([Developer<br/>scripts])
     end
 
-    subgraph Agents["Agents x3 (one image, ROLE env)"]
+    subgraph Agents["3 independent agents, no channel between them"]
         direction LR
         AC[Aircraft planner]
         CR[Crew scheduler]
@@ -53,6 +109,13 @@ flowchart TB
     Agents -- "tool calls<br/>X-Agent-Id, X-Epoch" --> TOOLS
     Agents -. "model turns" .-> LLM
     LOCK -- "Query API v2" --> REL
+
+    classDef ac fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cr fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef px fill:#fef3c7,stroke:#d97706,color:#78350f
+    class AC ac
+    class CR cr
+    class PX px
 ```
 
 **Legend.** Arrows point from caller to callee. They are the only paths. Agents never call each other or Relate. The console never calls Relate. Only the context service holds a Relate client.
