@@ -1,0 +1,13 @@
+lets start the project locally and take the new console snapshots for upload, for difference scenarios
+
+---
+
+now lets review the demo recording content. make sure its relevant and contains right information in easy to understandable flow
+
+---
+
+use humanize style and as if some developer is giving the demo
+
+---
+
+yes commit them together
