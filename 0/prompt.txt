@@ -1,0 +1,19 @@
+act as an enterpreneur,  how a pitch about this project should look like? what all it should cover? create a md file for the same
+
+---
+
+use this pitch to create a ppt with 4-5 slides. make sure its relevant and impressive
+
+---
+
+why its taking time?
+
+---
+
+<task-notification>
+<task-id>byw86pg8j</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/c88b172b-16b3-4df9-b8d6-83c4726ceb46/tasks/byw86pg8j.output</output-file>
+<status>completed</status>
+<summary>Background command "Render the deck to PNGs via LibreOffice in Docker" completed (exit code 0)</summary>
+</task-notification>
