@@ -1,0 +1,26 @@
+confirm following, before we submit our project on devpost:
+
+<pasted_content id="8cf7">
+Your persistent Relate store is in the repo, or shown in your demo, so judges can inspect it.
+Relate is actually running in your code. Entries that are only prompts or AI-generated text, with no running Relate integration, won’t be considered.
+Your demo video is 1-2 minutes. A screen share or presentation is fine.
+Judges should be able to clone, run, and see your graph without asking you anything.
+</pasted_content id="8cf7">
+
+---
+
+add the relate curl line to the README and review the rest of the files as well. keep the language in humanize style.
+
+---
+
+<task-notification>
+<task-id>bg7vud35b</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/d3e84031-b30c-456a-a90c-b74e68699826/tasks/bg7vud35b.output</output-file>
+<status>completed</status>
+<summary>Background command "Run full test suite for counts" completed (exit code 1: No matches found)</summary>
+</task-notification>
+
+---
+
+yes, commit it
