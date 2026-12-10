@@ -1,0 +1,13 @@
+lets review the diagrams, make sure it should be clear that planner, scheduler and passenger desk are different agents and are using relateddb. we are show casing how agents can use relatedb in our scenario. the judges will be technical people. keep it relevant as if basic agentic jargons  are known.
+
+---
+
+lets merge tje worktree into main
+
+---
+
+in the @docs/architecture/04-flows.md   add some simple labels and flows sequence where required. keep the diagrams to the point, judges should be able to understand the picture in one glance.
+
+---
+
+yes
