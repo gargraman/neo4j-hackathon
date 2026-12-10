@@ -74,10 +74,17 @@ The live console shows it all: a swimlane per agent, the five story beats, a fli
 
 ### Accomplishments that we're proud of
 
-- **It works live, with real models, every time I've run it with the guard in the Cypher.** From Dec 1 to Dec 8 with `gpt-5-mini`, shared mode was fully clean in **15 of 15** valid runs: the stale write was rejected, there were zero conflicting actions, Olivia was rebooked, and Why? cited the operator and the aircraft agent. Baseline produced exactly one conflicting action in **9 of 9** runs. One void run, where my laptop went to sleep, is excluded and reported.
-- **A rejected write leaves nothing behind in the store.** The only trace is in the event stream and the counters, which is exactly what you want.
-- **56 Python tests and 79 console tests.** The Python tests run the full incident and its failure paths against a real `relate serve`, with no API key needed.
-- **You can inspect the result without running anything.** `examples/after-incident.rl` is a single-file snapshot of the graph after a clean run.
+I set out to prove one idea: **a shared, versioned graph can be the entire coordination layer for AI agents, with the database as the referee.** Here's what I can actually show.
+
+- **Three agents coordinated with zero messages.** There's no message bus, no chat between agents and no orchestrator handing out tasks. The aircraft, crew and passenger agents only read and write one Relate graph. The cascade, the cancellation and both rebookings all came out of that shared context.
+- **The graph is the agents' only memory.** Between turns an agent keeps two numbers: the last version it saw and the store epoch. Everything else it re-reads from Relate every turn. So no agent can drift into a private picture of the world. If it's not in the graph, the agent doesn't know it.
+- **Relate itself refuses the stale write.** The version check is a `WHERE` clause inside the write's Cypher, and the service runs no check of its own first. When Sam's rebooking is refused, the rejection comes back tagged `enforced_by: "relate"`, and a test pins that down. That was the claim I most wanted to make honestly.
+- **A controlled experiment, not a cherry-picked clip.** Same agents, same feed, same timing; only the guard flips. With real `gpt-5-mini` runs from Dec 1 to Dec 8, shared mode was fully clean in **15 of 15** valid runs: the stale write was rejected, there were zero conflicting actions, Olivia was rebooked, and Why? cited the operator and the aircraft agent. Baseline produced exactly one conflicting action in **9 of 9** runs. One void run, where my laptop went to sleep, is excluded and reported.
+- **Shared context comes with provenance built in.** Every decision is linked in the graph to the facts it was based on, and every fact to the agent that posted it. So "why did you do that?" is one traversal, and the answer is evidence from agents the decider never spoke to.
+- **A refused write leaves the graph untouched.** No half-applied rebooking, no orphan decision. The rejection only shows up in the event stream and the counters, so the shared context stays something every agent can trust.
+- **I closed the ways around the guard.** A model can't claim a newer read than it made, because the service clamps the version to its real last read. A write from before a reset is refused by epoch. A bad id is rejected before anything runs, so a refusal always means stale. Each of these has its own test.
+- **Relate does the domain reasoning, not just storage.** Rotation cascades, crew duty limits, nearby airports and Why? are all Cypher: variable-length paths, temporal arithmetic, `point.distance` on a point index, and provenance traversal.
+- **Anyone can check it.** 56 Python tests run the full incident and its failure paths against a real `relate serve` with no API key, plus 79 console tests. `examples/after-incident.rl` is a single-file snapshot of the shared context after a clean run, so you can inspect every fact, decision and link without starting anything.
 
 ### What we learned
 
