@@ -1,0 +1,10 @@
+<task-notification>
+<task-id>a86bd16b88a4ad6b1</task-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/c91274dd-2969-4698-9ef9-1ddac4334d7a/tasks/a86bd16b88a4ad6b1.output</output-file>
+<status>completed</status>
+<summary>Agent "Implement Task 8 obs compose" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>This agent's report was delivered to you as a message from "a86bd16b88a4ad6b1" (its SubagentHandback call). Read it there; it is not repeated here.
+</result>
+<usage><subagent_tokens>97605</subagent_tokens><tool_uses>59</tool_uses><duration_ms>32557342</duration_ms></usage>
+</task-notification>
