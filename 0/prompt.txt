@@ -1,0 +1,1 @@
+git init with MIT license
