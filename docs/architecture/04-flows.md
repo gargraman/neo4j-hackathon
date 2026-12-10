@@ -2,6 +2,35 @@
 
 **Headline:** one operator fact sets off five beats. In shared mode, the store catches the passenger desk acting on an old read. In baseline, the same mistake lands as a conflict. The console tells that story live or from a recording.
 
+## The story at a glance
+
+Each arrow is a write to the graph that wakes the next agent. No agent calls another.
+
+```mermaid
+flowchart LR
+    OP(["Operator<br/>F12 is 90 min late"]) --> AC["Aircraft planner<br/>delays F34, F56"]
+    AC --> CR["Crew scheduler<br/>cancels F56"]
+    AC --> PX["Passenger desk<br/>plans rebooks<br/>(reads at seq 3)"]
+    PX --> OL["Olivia onto F34<br/>accepted"]
+    PX --> SAM{"Sam onto F56?<br/>F56 changed since"}
+    CR -. "cancel lands first" .-> SAM
+    SAM -- shared --> REJ["Relate rejects<br/>stale write"]
+    SAM -- baseline --> BAD["booked on a<br/>cancelled flight"]
+
+    classDef ac fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef cr fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef px fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef ok fill:#ecfdf5,stroke:#059669,color:#064e3b
+    classDef bad fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    class AC ac
+    class CR cr
+    class PX,SAM px
+    class OL,REJ ok
+    class BAD bad
+```
+
+The whole demo is the fork on the right: same agents, same timing, and only the guard differs.
+
 ## The incident, shared mode
 
 The seq numbers below come from the committed recording. A live run can differ by a seq or two, but the order holds.
@@ -10,38 +39,51 @@ The seq numbers below come from the committed recording. A live run can differ b
 sequenceDiagram
     autonumber
     actor OP as Operator
+    box transparent 3 agents, separate processes, no channel between them
     participant AC as Aircraft planner
     participant CR as Crew scheduler
     participant PX as Passenger desk
+    end
     participant G as Graph (Relate)
 
-    Note over AC,PX: 3 separate agent processes. No arrow between them: every write lands in the graph.
+    rect rgba(120, 120, 120, 0.08)
+    Note over OP,G: Delay reported
     OP->>G: K1 delay F12 +90 (seq 1)
-    Note over AC,CR: both wake on K1
     CR->>G: crews_over_limit @1: no rows, no action
+    end
+
+    rect rgba(37, 99, 235, 0.08)
+    Note over OP,G: Cascade
     AC->>G: cascade F12 @1
     AC->>G: K2 delay F34, K3 delay F56 (seq 2, 3)
-    Note over CR,PX: wake on K2/K3 after the settle window
-    PX->>G: missed_connections, alternatives x2 @3
-    Note right of PX: Olivia: F34<br/>Sam: F56
-    CR->>G: crews_over_limit @3: C7 60 min over on F56
-    CR->>G: K4 crew_timeout F56 (seq 4)
-    CR->>G: D1 cancel F56 (seq 5, F56 ctx_seq 5)
-    Note over PX: first rebook held by DEMO_STAGGER 10 s
-    PX->>G: K5 missed_connection Olivia (seq 6)
-    PX->>G: D2 rebook Olivia onto F34, base 3
-    G-->>PX: accepted, seq 7 (F34 ctx_seq was 2)
-    PX->>G: K6 missed_connection Sam (seq 8)
-    rect rgba(220, 50, 50, 0.15)
-    PX->>G: D3 rebook Sam onto F56, base 3
-    G-->>PX: 0 rows: 409 stale_write (5 ≤ 3 is false)
     end
+
+    rect rgba(22, 163, 74, 0.08)
+    Note over OP,G: Both react. Passenger desk reads first, crew cancels after.
+    PX->>G: missed_connections, alternatives @3
+    Note right of PX: plan: Olivia to F34, Sam to F56
+    CR->>G: crews_over_limit @3: C7 60 min over
+    CR->>G: K4 crew_timeout, D1 cancel F56 (seq 4, 5)
+    end
+
+    rect rgba(217, 119, 6, 0.08)
+    Note over OP,G: Passenger desk acts on its seq 3 read
+    PX->>G: D2 rebook Olivia onto F34, base 3
+    G-->>PX: accepted (F34 last changed at 2)
+    rect rgba(220, 50, 50, 0.18)
+    PX->>G: D3 rebook Sam onto F56, base 3
+    G-->>PX: 409 stale_write (F56 changed at 5)
+    end
+    end
+
+    rect rgba(120, 120, 120, 0.08)
+    Note over OP,G: Recover
     PX->>G: get_context F56, alternatives Sam @8
-    G-->>PX: no workable flight
-    PX->>G: K7 note on F60: operator, help Sam (seq 9)
+    PX->>G: K7 note: operator, help Sam (seq 9)
+    end
 ```
 
-`@n` is the `read_at_seq` of a model read. The shaded step is the guard firing. D3 burned its id but left nothing in the store.
+`@n` is the `read_at_seq` of a model read. The red step is the guard firing. D3 burned its id but left nothing in the store. To keep the picture readable, the diagram leaves out the `missed_connection` facts K5 and K6 (seq 6, 8) posted before each rebook, and the 10 s `DEMO_STAGGER` that holds the first rebook.
 
 The console's story strip has five beats, derived in `state.js` `deriveBeats`:
 
@@ -63,32 +105,26 @@ Everything up to D3 is identical. At D3 `$enforce = false`, so the guard is skip
 
 ```mermaid
 flowchart TD
-    L[Open 127.0.0.1:8100] --> H{agents listed<br/>in /healthz?}
+    L([Open console]) --> H{agents<br/>online?}
     H -- no --> W
     H -- yes --> C{operator picks}
     C -- Watch it --> W
     C -- Run it live --> T
 
-    subgraph Replay["Watch it: replay"]
-        W[GET /replay/mode<br/>live SSE closed] --> ST[Back, Next, Autoplay<br/>badge always visible]
-    end
+    W[Load a recording] --> ST[Step or autoplay]
+    T[Guard On or Off] --> RS[Reset the run]
+    RS --> K1[Report F12 +90]
+    K1 --> LV[Agents work,<br/>console updates live]
 
-    subgraph Live["Run it live"]
-        T[set On/Off<br/>POST /admin/mode] --> RS[POST /admin/reset<br/>epoch + 1]
-        RS --> K1[operator fact<br/>F12 +90]
-        K1 --> LV[SSE drives story,<br/>timeline, board]
-        LV --> Q[quiet 25 s<br/>after a decision]
-    end
-
-    ST --> SUM[Summary card<br/>shared vs baseline]
-    Q --> SUM
-    SUM --> WHY[Why? on a decision<br/>run_query why]
+    ST --> SUM[Summary<br/>shared vs baseline]
+    LV --> SUM
+    SUM --> WHY[Why?<br/>trace a decision]
 ```
 
 | Journey | Needs | Notes |
 | --- | --- | --- |
-| **Watch it** | only the context service | Steps through `ui/replay-*.json`, real recordings. Live stream closed while it plays. |
-| **Run it live** | 3 agents with an LLM key | Disabled until `/healthz` lists agents. Mode toggle applies to the next run. |
+| **Watch it** | only the context service | `GET /replay/{mode}` serves `ui/replay-*.json`, real recordings. The live SSE stream is closed while it plays, and a replay badge stays visible. |
+| **Run it live** | 3 agents with an LLM key | Disabled until `/healthz` lists agents. `POST /admin/mode` sets the guard, `POST /admin/reset` bumps the epoch, and the operator posts K1. The summary appears after 25 s with no new decision. |
 | **Story ↔ Technical** | nothing | Technical adds ids, versions, read chips and the guard clause with its numbers filled in. |
 | **Why?** | a decision | One `why` traversal: decision → facts → reporting agents. `#why=D2` deep-links it. |
 
