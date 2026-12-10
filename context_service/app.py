@@ -272,6 +272,9 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
         async with st.lock:
             check_epoch(x_epoch)
             await flight_state(fid)
+            if pid and not await run("passenger_exists", Q.PASSENGER_EXISTS, {"pid": pid}):
+                raise ToolError(404, "not_found", f"No passenger '{pid}'. Use passenger_id from "
+                                "missed_connections or alternatives rows.", passenger_id=pid)
             if kind != "note" or pid:  # notes about a passenger are de-duplicated too
                 dupe = await run("fact_dupe", Q.FACT_DUPE, {"kind": kind, "flight": fid, "pid": pid})
                 if dupe:

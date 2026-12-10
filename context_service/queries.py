@@ -152,6 +152,8 @@ OPTIONAL MATCH (k:Fact {id:id})
 RETURN id, k IS NOT NULL AS ok
 """
 
+PASSENGER_EXISTS = "MATCH (p:Passenger {id:$pid}) RETURN p.id AS id"
+
 PASSENGER_LEG = """
 MATCH (p:Passenger {id:$pid})-[:BOOKED_ON {leg:$leg}]->(f:Flight)
 RETURN f.id AS flight

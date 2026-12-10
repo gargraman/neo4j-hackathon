@@ -134,7 +134,7 @@ Other endpoints the console uses: `GET /queries` (the Cypher of every named quer
 **Tests** don't need an API key. They start a real `relate serve` on a temporary copy of the store:
 
 ```bash
-uv run pytest            # 54 tests: the full incident replay, baseline, negative paths, read events, the agent tool loop with a mocked model, compose config, UI assets
+uv run pytest            # 55 tests: the full incident replay, baseline, negative paths, read events, the agent tool loop with a mocked model, compose config, UI assets
 node --test tests/ui/    # 79 tests: the console's reducer, copy, graph layout and replay logic (pytest runs this too)
 ```
 
@@ -309,7 +309,7 @@ ops-room-design-document.md  the full design, with revision notes for where the 
 
 | Done | Next |
 | --- | --- |
-| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console with Story and Technical views, guided replay of recorded runs, optional Prometheus, Grafana and Langfuse (`obs` profile), 54 Python and 79 UI tests | Demo video |
+| Seed, context service, guard, epoch, 3 agents, baseline A/B, rehearsal script, live console with Story and Technical views, guided replay of recorded runs, optional Prometheus, Grafana and Langfuse (`obs` profile), 55 Python and 79 UI tests | Demo video |
 
 ## License
 

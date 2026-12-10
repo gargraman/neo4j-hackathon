@@ -139,7 +139,7 @@ flowchart TB
 1. **The database enforces the guard.** `CANCEL_FLIGHT`, `HOLD_FLIGHT`, `REBOOK_PASSENGER` only match when `$enforce = false OR f.ctx_seq <= $base_seq` (the rebook also folds `status <> 'cancelled'` into the guard and always needs a free seat). Python only labels the empty result. See [02](02-write-path.md).
 2. **One lock serialises every read and write.** That makes `read_at_seq` a true snapshot and makes `Counter.seq` gap-free.
 3. **`base_seq` is clamped to the agent's last real read.** A model can't skip the guard by sending a big number.
-4. **Every id is validated before any write.** A bad id gives a 4xx with a hint, never a partial write. Known gap: `post_fact` does not validate `passenger_id`.
+4. **Every id is validated before any write.** A bad id gives a 4xx with a hint, never a partial write.
 5. **Epoch fences resets.** A write carrying an old `X-Epoch` gets 409 `epoch_changed`. Fact ids restart at K1 after a reset, so id checks alone can't catch a stale write.
 
 ## Shared vs baseline: the A/B

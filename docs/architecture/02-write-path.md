@@ -106,7 +106,7 @@ Every error is `{"error": {code, retryable, hint, ...}}`. The prompt tells the m
 | --- | --- | --- | --- |
 | `bad_params` | 400 | missing or wrong-typed field | fix the call |
 | `unknown_query` | 400 | `run_query` name not in the catalogue | use a listed name |
-| `not_found` | 404 | unknown flight, or passenger has no such leg | use ids from query rows |
+| `not_found` | 404 | unknown flight or passenger, or passenger has no such leg | use ids from query rows |
 | `no_evidence` | 422 | `based_on` empty or names unknown facts | cite real K ids |
 | `not_an_alternative` | 422 | rebook flight doesn't leave the connection hub in time | run `alternatives` |
 | `stale_write` | 409 | the guard rejected | `get_context`, decide again |
@@ -118,7 +118,7 @@ Two `stale_write`s in one turn make the harness post a `note` fact to the operat
 
 ## post_fact (the unguarded write)
 
-Same lock and epoch check, and the flight id is checked, but no version guard. `passenger_id` is **not** validated: any string is stored as `Fact.passenger`. One extra rule: **de-duplication**. A second fact of the same kind on the same flight (and passenger) returns the existing id with `duplicate: true` and writes nothing. That keeps retries and two agents seeing the same delay from inflating the context. Plain notes without a passenger are not de-duplicated.
+Same lock, epoch and id checks (the flight, and the passenger when one is named, else 404 `not_found`), but no version guard. One extra rule: **de-duplication**. A second fact of the same kind on the same flight (and passenger) returns the existing id with `duplicate: true` and writes nothing. That keeps retries and two agents seeing the same delay from inflating the context. Plain notes without a passenger are not de-duplicated.
 
 ## Checklist for a new write
 

@@ -195,6 +195,21 @@ async def test_delay_requires_minutes_and_known_flight(ctx):
     assert status == 400
 
 
+async def test_post_fact_unknown_passenger_is_not_found_and_writes_nothing(ctx):
+    c = ctx
+    # Every id is validated before any write: a fact about a passenger who does not exist
+    # must not land (a note's passenger is what drops someone out of missed_connections).
+    for kind in ("note", "missed_connection"):
+        status, err = await call(c, "passenger", "post_fact", kind=kind, flight_id="F60",
+                                 text="x", delay_minutes=None, passenger_id="P404")
+        assert status == 404 and err["error"]["code"] == "not_found", err
+        assert "P404" in err["error"]["hint"]
+    assert (await c.get("/admin/stats")).json()["seq"] == 0
+    # A real passenger still works.
+    await ok(c, "passenger", "post_fact", kind="note", flight_id="F60", text="x",
+             delay_minutes=None, passenger_id="P9")
+
+
 async def test_unknown_query(ctx):
     status, err = await call(ctx, "crew", "run_query", **q("drop_everything"))
     assert status == 400 and err["error"]["code"] == "unknown_query"
