@@ -1,0 +1,1 @@
+remove all the unwanted and unrelated files. keep min files that we should be shipping. create a new branch and move current files to that and trim the main branch
