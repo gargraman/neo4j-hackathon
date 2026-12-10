@@ -1,0 +1,7 @@
+<task-notification>
+<task-id>brb3yq0jq</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-502/-Users-raman-garg-personal-projects-graphdb-neo4j-hackathon/c91274dd-2969-4698-9ef9-1ddac4334d7a/tasks/brb3yq0jq.output</output-file>
+<status>completed</status>
+<summary>Background command "Restart context, wait awake, shared run, Grafana screenshot" completed (exit code 0)</summary>
+</task-notification>
