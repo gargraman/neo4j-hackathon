@@ -1,0 +1,5 @@
+/init
+
+---
+
+update the @docs/devpost.md, make it into some more humanize style. assuming its written by ai developer who are excited to use relateddb
