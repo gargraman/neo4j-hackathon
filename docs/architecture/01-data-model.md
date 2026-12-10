@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart LR
-    subgraph World["World (seeded, 23 nodes)"]
+    subgraph World["World (seeded, 18 nodes)"]
         AP[Airport<br/>code, loc point]
         FL[Flight<br/>status, est_dep/arr,<br/>seats_free, ctx_seq]
         AC[Aircraft<br/>tail]
@@ -35,14 +35,14 @@ flowchart LR
     DE -- BASED_ON --> FA
 ```
 
-**Legend.** Solid lines change during an incident. The dotted `ORIGINALLY_BOOKED_ON` never changes, so reset can rebuild `BOOKED_ON` from it. `NEXT_LEG` is derived at seed time from each aircraft's flights in departure order, not typed in. `Counter` is one node with no edges: every write statement increments it in place.
+**Legend.** Solid lines change during an incident. The dotted `ORIGINALLY_BOOKED_ON` never changes, so reset can rebuild `BOOKED_ON` from it. `NEXT_LEG` is derived at seed time from each aircraft's flights in departure order, not typed in. `Counter` is one node with no edges: every write statement increments it in place. The seeded store has 23 nodes: the 18 world nodes, the 4 `Agent` nodes and the `Counter`.
 
 ## Versioning: two numbers
 
 | Field | Scope | Bumped by | Read by |
 | --- | --- | --- | --- |
 | `Counter{id:'ctx'}.seq` | Whole store | Every accepted write, inside the write statement | Every read returns it as `read_at_seq` / `latest_seq` |
-| `Flight.ctx_seq` | One flight | Any accepted fact or decision about that flight (set to the new `seq`) | The guard: `f.ctx_seq <= $base_seq` |
+| `Flight.ctx_seq` | One flight | Any accepted fact or decision about that flight (set to the new `seq`). A rebook stamps only its target flight: the old leg's flight gets its seat back without a new `ctx_seq` | The guard: `f.ctx_seq <= $base_seq` |
 
 Picture a library. `Counter.seq` is the stamp number on the front desk. `ctx_seq` is the stamp on each book's last edit. Your write says "I read the library at stamp 3". It passes only if this book hasn't been edited after stamp 3.
 
@@ -54,11 +54,11 @@ Every write is **one Cypher statement**. It increments the counter, creates the 
 
 | Statement | Guarded | Effect on the world |
 | --- | --- | --- |
-| `POST_FACT_DELAY` | no | `status = delayed`, `est_dep/arr` shifted by `minutes` (a cancelled flight stays cancelled) |
+| `POST_FACT_DELAY` | no | `status = delayed`, `est_dep/arr` set to the scheduled time plus `minutes`, so a new delay replaces an earlier one rather than adding to it (a cancelled flight stays cancelled) |
 | `POST_FACT_PLAIN` | no | none, only `ctx_seq` |
 | `CANCEL_FLIGHT` | yes | `status = cancelled` |
 | `HOLD_FLIGHT` | yes | none, only `ctx_seq` |
-| `REBOOK_PASSENGER` | yes, plus `seats_free > 0` and `status <> cancelled` | moves `BOOKED_ON` for that leg, seat counts on both flights |
+| `REBOOK_PASSENGER` | yes: `ctx_seq` and `status <> cancelled` (both off in baseline), plus `seats_free > 0` in both modes | moves `BOOKED_ON` for that leg; the target loses a seat, the old flight gets one back (its `ctx_seq` is not bumped) |
 
 Facts are unguarded on purpose. A fact is an observation ("F34 is 90 min late"), so it should always land. A decision is an action on the world, so it must be based on the current world.
 

@@ -18,9 +18,13 @@ sequenceDiagram
     Note over S: acquire st.lock
     S->>S: check_epoch(X-Epoch), else 409 epoch_changed
     S->>S: burn id D-n (kept even if rejected)
-    S->>R: FLIGHT_STATE, FACTS_EXIST, PASSENGER_LEG, REBOOK_VALID
+    S->>R: FLIGHT_STATE
+    break flight unknown
+        S-->>M: 404 not_found (no event, D-n stays burned)
+    end
+    S->>R: FACTS_EXIST, PASSENGER_LEG, REBOOK_VALID
     R-->>S: rows
-    break any id unknown or not a valid alternative
+    break fact or leg unknown, or not a valid alternative
         S--)S: emit Decision rejected
         S-->>M: 4xx + hint (no write, D-n stays burned)
     end
@@ -28,7 +32,7 @@ sequenceDiagram
     S->>R: guarded statement with base_seq, enforce
     alt rows returned
         R-->>S: new seq
-        S->>S: count a conflict if target was cancelled or full
+        S->>S: count a conflict if a rebook or hold<br/>landed on a cancelled or full flight
         S-->>M: 200 {decision_id, seq}
         S--)S: emit Decision accepted + flights_changed
     else zero rows (guard said no)
@@ -48,6 +52,15 @@ WHERE $enforce = false OR f.ctx_seq <= $base_seq      -- the whole claim, one li
 MATCH (c:Counter {id:'ctx'}) SET c.seq = c.seq + 1
 ...
 ```
+
+`CANCEL_FLIGHT` and `HOLD_FLIGHT` use exactly that line. `REBOOK_PASSENGER` folds the cancelled check into the guard and keeps a seat check in both modes:
+
+```cypher
+WHERE f.seats_free > 0
+  AND ($enforce = false OR (f.ctx_seq <= $base_seq AND f.status <> 'cancelled'))
+```
+
+So in baseline a rebook onto a cancelled flight lands (the conflict the A/B shows), but a rebook onto a full flight still matches zero rows and comes back as `flight_unavailable`.
 
 If the `WHERE` fails, nothing after it runs. So no counter bump, no node, no effect. A rejected write leaves **no trace in the store**. Only the burned `D` number and the event stream show it happened.
 
@@ -105,7 +118,7 @@ Two `stale_write`s in one turn make the harness post a `note` fact to the operat
 
 ## post_fact (the unguarded write)
 
-Same lock, epoch and id checks, but no version guard. One extra rule: **de-duplication**. A second fact of the same kind on the same flight (and passenger) returns the existing id with `duplicate: true` and writes nothing. That keeps retries and two agents seeing the same delay from inflating the context. Plain notes without a passenger are not de-duplicated.
+Same lock and epoch check, and the flight id is checked, but no version guard. `passenger_id` is **not** validated: any string is stored as `Fact.passenger`. One extra rule: **de-duplication**. A second fact of the same kind on the same flight (and passenger) returns the existing id with `duplicate: true` and writes nothing. That keeps retries and two agents seeing the same delay from inflating the context. Plain notes without a passenger are not de-duplicated.
 
 ## Checklist for a new write
 

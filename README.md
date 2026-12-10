@@ -134,8 +134,8 @@ Other endpoints the console uses: `GET /queries` (the Cypher of every named quer
 **Tests** don't need an API key. They start a real `relate serve` on a temporary copy of the store:
 
 ```bash
-uv run pytest            # 50 tests: the full incident replay, baseline, negative paths, read events, the agent tool loop with a mocked model, compose config, UI assets
-node --test tests/ui/    # 76 tests: the console's reducer, copy, graph layout and replay logic (pytest runs this too)
+uv run pytest            # 54 tests: the full incident replay, baseline, negative paths, read events, the agent tool loop with a mocked model, compose config, UI assets
+node --test tests/ui/    # 79 tests: the console's reducer, copy, graph layout and replay logic (pytest runs this too)
 ```
 
 `uv run pytest` must end with 0 skipped. If `bin/relate` (or `node`, for the UI tests) is missing, those tests skip instead of failing.
@@ -215,7 +215,7 @@ Sam's rejected rebooking is **not** in the store. That's the point: a stale writ
 
 Regenerate the snapshot (stack running): `uv run python scripts/rehearse.py --mode shared --runs 1 --snapshot examples/after-incident.rl`. It's written only if that run is fully clean.
 
-All people, flights and crews are synthetic. Airport coordinates are approximate public locations.
+All people, flights and crews are synthetic. The five airports use their real public coordinates.
 
 ---
 

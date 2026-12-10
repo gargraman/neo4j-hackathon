@@ -14,6 +14,8 @@ This folder is the dev team's map. The full design rationale is in [`ops-room-de
 | [04 Incident and user flows](04-flows.md) | the demo story, the console, replay, rehearsal |
 | [05 Deployment and operations](05-deployment.md) | Compose, ports, data lifecycle, metrics, traces |
 
+Every mermaid diagram on these pages is also exported as a JPEG in [`img/`](img/), named `<page>--<section>.jpg`, for slides and the Devpost gallery. The mermaid source is the master copy. After editing a diagram, regenerate the JPEGs with any mermaid renderer.
+
 ## Three agents, one shared graph
 
 The Aircraft planner, Crew scheduler and Passenger desk are three separate agent processes. Each has its own prompt, its own wake rule and its own model turns. They share no memory and have no channel to each other: no messages, no handoffs, no orchestrator. Relate is the only thing they have in common. It serves as world model, shared memory and write arbiter.
@@ -134,10 +136,10 @@ flowchart TB
 
 ## The five invariants (break one and the demo's claim breaks)
 
-1. **The database enforces the guard.** `CANCEL_FLIGHT`, `HOLD_FLIGHT`, `REBOOK_PASSENGER` only match when `$enforce = false OR f.ctx_seq <= $base_seq`. Python only labels the empty result. See [02](02-write-path.md).
+1. **The database enforces the guard.** `CANCEL_FLIGHT`, `HOLD_FLIGHT`, `REBOOK_PASSENGER` only match when `$enforce = false OR f.ctx_seq <= $base_seq` (the rebook also folds `status <> 'cancelled'` into the guard and always needs a free seat). Python only labels the empty result. See [02](02-write-path.md).
 2. **One lock serialises every read and write.** That makes `read_at_seq` a true snapshot and makes `Counter.seq` gap-free.
 3. **`base_seq` is clamped to the agent's last real read.** A model can't skip the guard by sending a big number.
-4. **Every id is validated before any write.** A bad id gives a 4xx with a hint, never a partial write.
+4. **Every id is validated before any write.** A bad id gives a 4xx with a hint, never a partial write. Known gap: `post_fact` does not validate `passenger_id`.
 5. **Epoch fences resets.** A write carrying an old `X-Epoch` gets 409 `epoch_changed`. Fact ids restart at K1 after a reset, so id checks alone can't catch a stale write.
 
 ## Shared vs baseline: the A/B
@@ -156,7 +158,7 @@ Only one variable changes. That's what makes the comparison honest.
 | Limit | Impact | Way out, if this ever grows up |
 | --- | --- | --- |
 | Global lock over every tool call | Throughput is one Relate round trip at a time. Fine for 3 agents. | Lock per flight, or rely on the guard alone and drop the read snapshot. |
-| In-memory epoch, history (last 2000 events), read floors | A service restart resets the epoch to 1 and forgets read floors. Agents then re-read from 0. | Persist epoch and floors as graph nodes. |
+| In-memory epoch, history (last 2000 events), read floors | A service restart resets the epoch to 1 and forgets read floors. Agents whose epoch was above 1 re-read from 0; one already on epoch 1 keeps its `last_seq`. The store is not reset, so `seq` carries on. | Persist epoch and floors as graph nodes. |
 | `post_fact` is unguarded | Facts always land and bump `ctx_seq`. That's the intent, because facts are observations, not actions. | None needed. Know it before adding a new decision kind. |
 | Single store, single writer | No horizontal scale for writes. | Out of scope. Relate's directory mode is the point of the demo. |
 | Demo staging knobs (`DEMO_STAGGER_SECONDS`) | The race is staged for repeatability. | Set to 0 for a natural race. Disclosed in the README. |

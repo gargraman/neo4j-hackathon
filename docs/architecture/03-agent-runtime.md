@@ -52,7 +52,7 @@ flowchart TD
     A[system prompt + rendered changes] --> B[responses.create<br/>tools = 5 strict tools]
     B --> C{function calls?}
     C -- yes --> D[ToolExecutor.call<br/>POST /tools/name<br/>header X-Epoch]
-    D --> E{epoch_changed,<br/>or 2nd stale_write?}
+    D --> E{"after the round: epoch_changed,<br/>reply epoch differs,<br/>or 2nd stale_write?"}
     E -- yes --> X[end turn<br/>2nd stale: post note to operator]
     E -- no --> F[append outputs] --> G{"rounds under budget?"}
     G -- yes --> B

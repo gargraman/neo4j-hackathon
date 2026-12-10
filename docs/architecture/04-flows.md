@@ -99,7 +99,7 @@ The console's story strip has five beats, derived in `state.js` `deriveBeats`:
 
 ## Baseline mode: same flow, one line different
 
-Everything up to D3 is identical. At D3 `$enforce = false`, so the guard is skipped and Sam is booked onto a cancelled flight. The service counts it as a **conflict** (a decision on a cancelled or full flight). The passenger end-of-turn check fires once, because `missed_connections` still lists Sam (F56 is cancelled).
+Everything up to D3 is identical. At D3 `$enforce = false`, so the guard is skipped and Sam is booked onto a cancelled flight. The service counts it as a **conflict** (a rebook onto a cancelled flight, or a hold on a cancelled or full flight; a rebook onto a full flight is refused in both modes). The passenger end-of-turn check fires once, because `missed_connections` still lists Sam (F56 is cancelled).
 
 ## Operator journeys in the console
 
@@ -124,7 +124,7 @@ flowchart TD
 | Journey | Needs | Notes |
 | --- | --- | --- |
 | **Watch it** | only the context service | `GET /replay/{mode}` serves `ui/replay-*.json`, real recordings. The live SSE stream is closed while it plays, and a replay badge stays visible. |
-| **Run it live** | 3 agents with an LLM key | Disabled until `/healthz` lists agents. `POST /admin/mode` sets the guard, `POST /admin/reset` bumps the epoch, and the operator posts K1. The summary appears after 25 s with no new decision. |
+| **Run it live** | 3 agents with an LLM key | Disabled until `/healthz` lists agents. `POST /admin/mode` sets the guard, `POST /admin/reset` bumps the epoch, and the operator posts K1. The summary appears after 25 s with no new event, once at least one decision has landed. |
 | **Story ↔ Technical** | nothing | Technical adds ids, versions, read chips and the guard clause with its numbers filled in. |
 | **Why?** | a decision | One `why` traversal: decision → facts → reporting agents. `#why=D2` deep-links it. |
 
