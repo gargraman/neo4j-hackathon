@@ -1,0 +1,1 @@
+do one shared run and check grafana
