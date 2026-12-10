@@ -149,6 +149,27 @@ async def test_bad_leg_is_not_found(ctx):
     assert (await c.get("/admin/stats")).json()["seq"] == 1
 
 
+async def test_unknown_flight_decision_is_a_rejected_event(ctx):
+    c = ctx
+    await ok(c, "operator", "post_fact", kind="delay", flight_id="F12", text="x", delay_minutes=90,
+             passenger_id=None)
+    await ok(c, "crew", "changes_since", since_seq=0)
+    status, err = await call(c, "crew", "record_decision", kind="cancel_flight", flight_id="F999",
+                             action="cancel", based_on=["K1"], base_seq=1, passenger_id=None, leg=None)
+    assert status == 404 and err["error"]["code"] == "not_found"
+    # Like every other bad id: a rejected event, the counters move, the D number stays burned.
+    events = (await c.get("/admin/history")).json()["events"]
+    rejected = [e for e in events if e["type"] == "Decision" and e["result"] == "rejected"]
+    assert len(rejected) == 1
+    assert rejected[0]["id"] == "D1" and rejected[0]["error"] == "not_found"
+    assert rejected[0]["flight"] == "F999"
+    stats = (await c.get("/admin/stats")).json()
+    assert stats["rejected_other"] == 1 and stats["seq"] == 1
+    r = await ok(c, "crew", "record_decision", kind="cancel_flight", flight_id="F12", action="cancel",
+                 based_on=["K1"], base_seq=1, passenger_id=None, leg=None)
+    assert r["decision_id"] == "D2"
+
+
 async def test_inflated_base_seq_is_clamped(ctx):
     c = ctx
     await ok(c, "passenger", "changes_since", since_seq=0)  # passenger read at seq 0

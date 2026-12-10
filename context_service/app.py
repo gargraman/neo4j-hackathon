@@ -334,8 +334,11 @@ def create_app(relate_url: str | None = None, relate_pw: str | None = None, rela
                             "error": err.code, **err.extra})
                 raise err
 
-            # 1. Validate every id before any write (gap 1).
-            flight = await flight_state(fid)
+            # 1. Validate every id before any write (gap 1). Each bad id goes through reject().
+            try:
+                flight = await flight_state(fid)
+            except ToolError as err:
+                await reject(err)
             facts = await run("facts_exist", Q.FACTS_EXIST, {"ids": based_on})
             unknown = [r["id"] for r in facts if not r["ok"]]
             if unknown:

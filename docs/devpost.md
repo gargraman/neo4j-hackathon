@@ -76,7 +76,7 @@ The live console shows it all: a swimlane per agent, the five story beats, a fli
 
 - **It works live, with real models, every time I've run it with the guard in the Cypher.** From Dec 1 to Dec 8 with `gpt-5-mini`, shared mode was fully clean in **15 of 15** valid runs: the stale write was rejected, there were zero conflicting actions, Olivia was rebooked, and Why? cited the operator and the aircraft agent. Baseline produced exactly one conflicting action in **9 of 9** runs. One void run, where my laptop went to sleep, is excluded and reported.
 - **A rejected write leaves nothing behind in the store.** The only trace is in the event stream and the counters, which is exactly what you want.
-- **55 Python tests and 79 console tests.** The Python tests run the full incident and its failure paths against a real `relate serve`, with no API key needed.
+- **56 Python tests and 79 console tests.** The Python tests run the full incident and its failure paths against a real `relate serve`, with no API key needed.
 - **You can inspect the result without running anything.** `examples/after-incident.rl` is a single-file snapshot of the graph after a clean run.
 
 ### What we learned

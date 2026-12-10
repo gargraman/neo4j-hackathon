@@ -18,13 +18,9 @@ sequenceDiagram
     Note over S: acquire st.lock
     S->>S: check_epoch(X-Epoch), else 409 epoch_changed
     S->>S: burn id D-n (kept even if rejected)
-    S->>R: FLIGHT_STATE
-    break flight unknown
-        S-->>M: 404 not_found (no event, D-n stays burned)
-    end
-    S->>R: FACTS_EXIST, PASSENGER_LEG, REBOOK_VALID
+    S->>R: FLIGHT_STATE, FACTS_EXIST, PASSENGER_LEG, REBOOK_VALID
     R-->>S: rows
-    break fact or leg unknown, or not a valid alternative
+    break flight, fact or leg unknown, or not a valid alternative
         S--)S: emit Decision rejected
         S-->>M: 4xx + hint (no write, D-n stays burned)
     end
