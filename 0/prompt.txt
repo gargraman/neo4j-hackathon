@@ -1,0 +1,1 @@
+run a live run and check the langfuse trace. make sure we are able to show that agents are able work better with relatedb
