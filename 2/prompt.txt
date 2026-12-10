@@ -1,0 +1,1 @@
+go through the mcp and skills installed at user and project level. as part of scrutiny we need to remove unwanted installed items

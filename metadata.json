@@ -3,7 +3,7 @@
   "checkpoint_id": "01M9GY5MR9VGQADSM70BN6PVT0",
   "strategy": "manual-commit",
   "branch": "main",
-  "checkpoints_count": 6,
+  "checkpoints_count": 7,
   "files_touched": [
     "docs/demo-shot-list.md",
     "docs/img/devpost/01-shared-refusal.png",
@@ -28,14 +28,21 @@
       "compact_transcript": "/1/transcript.jsonl",
       "content_hash": "/1/content_hash.txt",
       "prompt": "/1/prompt.txt"
+    },
+    {
+      "metadata": "/2/metadata.json",
+      "transcript": "/2/full.jsonl",
+      "compact_transcript": "/2/transcript.jsonl",
+      "content_hash": "/2/content_hash.txt",
+      "prompt": "/2/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 98,
-    "cache_creation_tokens": 124497,
-    "cache_read_tokens": 5288217,
-    "output_tokens": 32240,
-    "api_call_count": 44
+    "input_tokens": 110,
+    "cache_creation_tokens": 159507,
+    "cache_read_tokens": 5572055,
+    "output_tokens": 38413,
+    "api_call_count": 50
   },
   "redaction": {
     "replacements": 28,
